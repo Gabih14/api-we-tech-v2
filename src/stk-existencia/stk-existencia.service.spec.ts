@@ -86,7 +86,15 @@ describe('StkExistenciaService', () => {
 
     await expect(
       service.reservarStockLote([{ item: 'ITEM-1', cantidad: 2 }]),
-    ).resolves.toEqual([{ item: 'ITEM-1', cantidad: 2, deposito: 'DEPOSITO' }]);
+    ).resolves.toEqual([
+      {
+        item: 'ITEM-1',
+        cantidad: 2,
+        deposito: 'DEPOSITO',
+        stockDisponibleAntes: 2,
+        stockDisponibleDespues: 0,
+      },
+    ]);
 
     expect(existencia).toMatchObject({ cantidad: '0', comprometido: '2' });
     expect(repo.find).toHaveBeenCalledWith({
@@ -405,6 +413,9 @@ describe('StkExistenciaService', () => {
         item: 'ITEM-1',
         cantidad: 3,
         depositoReserva: 'DEPOSITO',
+        stockDisponible: 10,
+        comprometidoAntes: 3,
+        comprometidoDespues: 0,
       },
     ]);
 
@@ -469,6 +480,9 @@ describe('StkExistenciaService', () => {
         item: 'ITEM-1',
         cantidad: 2,
         depositoReserva: 'GARAGE',
+        stockDisponible: 0,
+        comprometidoAntes: 2,
+        comprometidoDespues: 0,
       },
     ]);
 
