@@ -26,6 +26,8 @@ export interface StockReservado {
   cantidad: number;
   deposito: string;
   reservaId?: string;
+  stockDisponibleAntes?: number;
+  stockDisponibleDespues?: number;
 }
 
 export interface StockReservaContexto {
@@ -37,6 +39,9 @@ export interface StockConfirmado {
   item: string;
   cantidad: number;
   depositoReserva: string;
+  stockDisponible?: number;
+  comprometidoAntes?: number;
+  comprometidoDespues?: number;
 }
 
 export interface StockComprometidoPedido {
@@ -428,6 +433,8 @@ export class StkExistenciaService {
           item: solicitud.item,
           cantidad: solicitud.cantidad,
           deposito: existencia.deposito,
+          stockDisponibleAntes: stockDisponible,
+          stockDisponibleDespues: stockDisponible - solicitud.cantidad,
         };
       }
 
@@ -636,11 +643,17 @@ export class StkExistenciaService {
       }
 
       return [
-        ...confirmaciones.map(({ item, cantidad, depositoReserva }) => ({
-          item,
-          cantidad,
-          depositoReserva,
-        })),
+        ...confirmaciones.map(
+          ({ existencia, item, cantidad, depositoReserva }) => ({
+            item,
+            cantidad,
+            depositoReserva,
+            stockDisponible: Number(existencia.cantidad || 0),
+            comprometidoAntes:
+              Number(existencia.comprometido || 0) + cantidad,
+            comprometidoDespues: Number(existencia.comprometido || 0),
+          }),
+        ),
         ...virtuales,
       ];
     });

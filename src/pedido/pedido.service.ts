@@ -18,6 +18,7 @@ import { CreatePedidoDto } from './dto/create-pedido.dto';
 import {
   StkExistenciaService,
   StockConfirmado,
+  StockReservado,
 } from 'src/stk-existencia/stk-existencia.service';
 import { StkItem } from 'src/stk-item/entities/stk-item.entity';
 import { StkAtributo } from 'src/stk-item/entities/stk-atributo.entity';
@@ -494,6 +495,8 @@ export class PedidoService {
       }
       throw error;
     }
+
+    this.registrarStockAlCrearPedido(pedidoGuardado.external_id, reservas);
 
     // Para transferencias, generar comprobante pendiente sin cobro
     if (pedidoGuardado.metodo_pago === 'transfer') {
@@ -975,6 +978,8 @@ export class PedidoService {
       estado,
     });
 
+    let stockAprobacionParaLog: StockConfirmado[] = [];
+
     switch (estado) {
       case 'APPROVED': {
         let cobroNave;
@@ -1042,6 +1047,7 @@ export class PedidoService {
             })),
             pedido.stock_reserva_id ?? undefined,
           );
+          stockAprobacionParaLog = stockConfirmado;
 
           let comprobanteCreado: { tipo: string; comprobante: string };
 
@@ -1196,6 +1202,11 @@ export class PedidoService {
     await this.pedidoRepo.save(pedido);
 
     if (pedido.estado === 'APROBADO') {
+      this.registrarStockAlAprobarPedido(
+        pedido.external_id,
+        stockAprobacionParaLog,
+        'NAVE',
+      );
       await this.registrarUsoCuponSiCorresponde(pedido);
     }
 
@@ -1567,6 +1578,11 @@ export class PedidoService {
     }
 
     if (estado === 'APROBADO') {
+      this.registrarStockAlAprobarPedido(
+        pedido.external_id,
+        stockConfirmado,
+        'RECUPERACION',
+      );
       await this.registrarUsoCuponSiCorresponde(pedido);
       await this.notificarPedidoAprobado(pedido);
     }
@@ -1713,6 +1729,7 @@ export class PedidoService {
     let pedido!: Pedido;
     let comprobanteCreado!: { tipo: string; comprobante: string };
     let aprobacionNueva = false;
+    let stockConfirmado: StockConfirmado[] = [];
 
     try {
       await this.pedidoRepo.manager.transaction(async (manager) => {
@@ -1792,8 +1809,6 @@ export class PedidoService {
           cantidad: producto.cantidad,
           deposito: producto.deposito_reserva ?? undefined,
         }));
-        let stockConfirmado: StockConfirmado[] = [];
-
         try {
           stockConfirmado = await this.stockService.confirmarStockLote(
             solicitudesStock,
@@ -1819,6 +1834,11 @@ export class PedidoService {
         return { pedido, comprobante: comprobanteCreado };
       }
 
+      this.registrarStockAlAprobarPedido(
+        pedido.external_id,
+        stockConfirmado,
+        'TRANSFERENCIA',
+      );
       await this.registrarUsoCuponSiCorresponde(pedido);
     } finally {
       this.transferenciasEnAprobacion.delete(externalId);
@@ -1826,6 +1846,47 @@ export class PedidoService {
 
     await this.notificarPedidoAprobado(pedido);
     return { pedido, comprobante: comprobanteCreado };
+  }
+
+  private registrarStockAlCrearPedido(
+    externalId: string,
+    reservas: StockReservado[],
+  ): void {
+    this.logger.log(
+      `STOCK_PEDIDO_CREADO ${JSON.stringify({
+        pedido: externalId,
+        productos: reservas.map((reserva) => ({
+          item: reserva.item,
+          deposito: reserva.deposito,
+          cantidad_pedida: reserva.cantidad,
+          stock_disponible_antes: reserva.stockDisponibleAntes ?? null,
+          stock_disponible_despues: reserva.stockDisponibleDespues ?? null,
+        })),
+      })}`,
+    );
+  }
+
+  private registrarStockAlAprobarPedido(
+    externalId: string,
+    confirmaciones: StockConfirmado[],
+    origen: 'NAVE' | 'TRANSFERENCIA' | 'RECUPERACION',
+  ): void {
+    if (!confirmaciones.length) return;
+
+    this.logger.log(
+      `STOCK_PEDIDO_APROBADO ${JSON.stringify({
+        pedido: externalId,
+        origen,
+        productos: confirmaciones.map((confirmacion) => ({
+          item: confirmacion.item,
+          deposito: confirmacion.depositoReserva,
+          cantidad_pedida: confirmacion.cantidad,
+          stock_disponible: confirmacion.stockDisponible ?? null,
+          comprometido_antes: confirmacion.comprometidoAntes ?? null,
+          comprometido_despues: confirmacion.comprometidoDespues ?? null,
+        })),
+      })}`,
+    );
   }
 
   private async notificarPedidoAprobado(pedido: Pedido): Promise<void> {
