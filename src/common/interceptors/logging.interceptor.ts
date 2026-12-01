@@ -69,6 +69,12 @@ export class LoggingInterceptor implements NestInterceptor {
 
   private shouldIgnoreRequestLog(method: string, url: string): boolean {
     const path = url.split('?')[0].replace(/\/+$/, '');
+    if (
+      method === 'POST' &&
+      path.toLowerCase().endsWith('/vta-cliente/consulta')
+    ) {
+      return true;
+    }
     return (
       method === 'GET' &&
       (path.endsWith('/vta-comprobante/metrics') ||

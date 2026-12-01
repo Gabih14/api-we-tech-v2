@@ -22,7 +22,6 @@ import { GetPedidosDashboardDto } from './dto/get-pedidos-dashboard.dto';
 import { Throttle } from '@nestjs/throttler';
 import {
   DEFAULT_RATE_LIMIT_NAVE_WEBHOOK,
-  DEFAULT_RATE_LIMIT_NAVE_WEBHOOK_TEST,
   DEFAULT_RATE_LIMIT_PEDIDO_CREATE,
   DEFAULT_RATE_LIMIT_TTL_MS,
   RATE_LIMIT_NAVE_WEBHOOK,
@@ -74,30 +73,6 @@ export class PedidoController {
     return {
       message: 'Notificación procesada correctamente.',
       estado: resultado.estado,
-    };
-  }
-
-  @Post('nave-webhook/test')
-  @Throttle({
-    default: {
-      ttl: rateLimitValue(RATE_LIMIT_TTL_MS, DEFAULT_RATE_LIMIT_TTL_MS),
-      limit: rateLimitValue(
-        RATE_LIMIT_NAVE_WEBHOOK,
-        DEFAULT_RATE_LIMIT_NAVE_WEBHOOK_TEST,
-      ),
-    },
-  })
-  @AuthType('public')
-  @HttpCode(HttpStatus.OK)
-  async testWebhook(@Body() body: any) {
-    console.log('🧪 Webhook Nave TEST recibido:', body);
-
-    const resultado = await this.pedidoService.procesarNotificacionDeNave(body);
-
-    return {
-      message: 'Notificación procesada correctamente.',
-      estado: resultado.estado,
-      test: true,
     };
   }
 

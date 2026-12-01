@@ -57,6 +57,14 @@ acceder a precios mayoristas. `GET /stk-item/catalogo/mayorista` solo responde a
 usuarios Clerk con estado mayorista `APROBADO` y solo expone precios mayoristas
 para productos de los grupos `FILAMENTOS` y `FILAMENTO 3D`.
 
+`POST /vta-cliente/consulta` recibe `{ "cuit": "20432802281" }` sin token de
+autorización. Devuelve `razonSocial`,
+`direccionSeparada` (`calle`, `numero`, `ciudad`, `codigoPostal`), `email` y
+`telefono` enmascarados (o `null` si faltan), y una `referencia` opaca. El límite es
+de 10 solicitudes por minuto por IP. Configurar `VTA_CLIENTE_REFERENCIA_SECRET`
+con un secreto aleatorio de al menos 32 bytes, exclusivo del backend y compartido
+por las instancias del mismo entorno. Cambiarlo cambia las referencias emitidas.
+
 ⚠️ Otros tokens, como el de Nave, están embebidos por ahora.
 **Se recomienda externalizarlos a `.env` por seguridad.**
 

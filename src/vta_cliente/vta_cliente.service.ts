@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
+import { createHmac } from 'node:crypto';
 import { Repository } from 'typeorm';
 import { VtaCliente } from './entities/vta_cliente.entity';
 import { CreateVtaClienteDto } from './dto/create-vta_cliente.dto';
@@ -240,6 +241,57 @@ export class VtaClienteService {
       direccionSeparada: this.separarDireccionCliente(cliente),
       direccionLink,
     };
+  }
+
+  async findCheckoutSummary(cuit: string, secret: string) {
+    const select = {
+      id: true,
+      razonSocial: true,
+      email: true,
+      telefono: true,
+      direccion: true,
+      localidad: true,
+      cpa: true,
+    } as const;
+    const cliente =
+      (await this.repo.findOne({ select, where: { id: cuit } })) ??
+      (await this.repo.findOne({
+        select,
+        where: { id: this.formatearNumeroDocumento(cuit) ?? cuit },
+      }));
+    if (!cliente) return null;
+
+    const referencia = createHmac('sha256', secret)
+      .update(`vta-cliente:consulta:v1:${cuit}`)
+      .digest('base64url');
+    const { calle, numero, ciudad, codigoPostal } =
+      this.separarDireccionCliente(cliente);
+
+    return {
+      razonSocial: cliente.razonSocial,
+      email: this.maskEmail(cliente.email),
+      telefono: this.maskPhone(cliente.telefono),
+      direccionSeparada: { calle, numero, ciudad, codigoPostal },
+      referencia,
+    };
+  }
+
+  private maskEmail(email: string | null): string | null {
+    const value = email?.trim();
+    if (!value) return null;
+
+    const match = /^([a-z0-9])[^@\s]*@([a-z0-9])[^@\s]*\.[a-z]{2,}$/i.exec(
+      value,
+    );
+    return match ? `${match[1]}***@${match[2]}***.***` : '***';
+  }
+
+  private maskPhone(phone: string | null): string | null {
+    const value = phone?.trim();
+    if (!value) return null;
+
+    const digits = value.replace(/\D/g, '');
+    return digits.length >= 8 ? `****${digits.slice(-4)}` : '****';
   }
 
   async findDireccionLink(
