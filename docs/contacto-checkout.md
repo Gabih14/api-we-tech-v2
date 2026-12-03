@@ -2,6 +2,8 @@
 
 `POST /vta-cliente/consulta` recibe `{ "cuit": "20432802281" }` y devuelve email
 y teléfono parcialmente ocultos. No requiere un secreto de referencia.
+También devuelve `observaciones` con las notas del cliente del sistema de gestión,
+o `null` si no tiene notas.
 
 Al crear el pedido con `POST /pedido`, el frontend puede agregar `contacto` al
 payload habitual y omitir los campos duplicados correspondientes:

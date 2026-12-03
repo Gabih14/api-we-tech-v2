@@ -21,6 +21,7 @@ describe('POST /vta-cliente/consulta', () => {
     direccion: 'Av. Independencia 123',
     localidad: 'Buenos Aires',
     cpa: 'C1099ABC',
+    observaciones: 'Entregar por la entrada lateral.',
   };
   let app: INestApplication;
 
@@ -65,6 +66,7 @@ describe('POST /vta-cliente/consulta', () => {
       razonSocial: 'Comercio Ejemplo',
       email: 'm***@g***.***',
       telefono: '****1234',
+      observaciones: 'Entregar por la entrada lateral.',
       direccionSeparada: {
         calle: 'Av. Independencia',
         numero: '123',
@@ -83,8 +85,17 @@ describe('POST /vta-cliente/consulta', () => {
         direccion: true,
         localidad: true,
         cpa: true,
+        observaciones: true,
       },
     });
+  });
+
+  it('devuelve observaciones nulas cuando el cliente no tiene notas', async () => {
+    findOne.mockResolvedValueOnce({ ...cliente, observaciones: null });
+
+    const response = await consultar('20432802281').expect(200);
+
+    expect(response.body.observaciones).toBeNull();
   });
 
   it('valida el CUIT y mantiene protegida la consulta completa', async () => {

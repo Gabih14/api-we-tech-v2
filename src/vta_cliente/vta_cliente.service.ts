@@ -338,6 +338,7 @@ export class VtaClienteService {
       direccion: true,
       localidad: true,
       cpa: true,
+      observaciones: true,
     } as const;
     const cliente =
       (await this.repo.findOne({ select, where: { id: cuit } })) ??
@@ -354,6 +355,7 @@ export class VtaClienteService {
       razonSocial: cliente.razonSocial,
       ...this.ocultarContactoCheckout(cliente.email, cliente.telefono),
       direccionSeparada: { calle, numero, ciudad, codigoPostal },
+      observaciones: cliente.observaciones,
     };
   }
 
