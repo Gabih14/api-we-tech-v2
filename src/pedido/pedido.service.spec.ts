@@ -520,10 +520,7 @@ describe('PedidoService recalculo de importes', () => {
         ];
         if (accion === 'aprobar') {
           await service.aprobarTransferencia(pedido.external_id);
-          expect(stockService.confirmarStockLote).toHaveBeenCalledWith(
-            solicitudes,
-            'reserva-test',
-          );
+          expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
           expect(stockService.liberarStockLote).not.toHaveBeenCalled();
         } else {
           await service.cancelarPedidoPendiente(pedido.external_id);
@@ -2719,7 +2716,7 @@ describe('PedidoService recalculo de importes', () => {
     ).not.toHaveBeenCalled();
   });
 
-  it('aprueba una transferencia liberando solo el stock comprometido', async () => {
+  it('aprueba una transferencia sin modificar stock administrado por gestion', async () => {
     const pedido = {
       id: 900,
       external_id: 'pedido-transferencia',
@@ -2748,16 +2745,12 @@ describe('PedidoService recalculo de importes', () => {
       'X 00001 00000001',
       pedido,
     );
-    expect(stockService.confirmarStockLote).toHaveBeenCalledWith(
-      [
-        { item: 'ITEM-1', cantidad: 1, deposito: 'DEPOSITO' },
-        { item: 'ITEM-2', cantidad: 2, deposito: 'DEPOSITO' },
-      ],
-      undefined,
-    );
+    expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
+    expect(stockService.reservarStockLote).not.toHaveBeenCalled();
+    expect(stockService.restaurarStockConfirmadoLote).not.toHaveBeenCalled();
     expect(stockService.liberarStockLote).not.toHaveBeenCalled();
     expect(createRepo.save).toHaveBeenCalledWith(
-      expect.objectContaining({ estado: 'APROBADO' }),
+      expect.objectContaining({ estado: 'APROBADO', aprobado: expect.any(Date) }),
     );
     expect(resultado.pedido.estado).toBe('APROBADO');
   });
@@ -2784,7 +2777,7 @@ describe('PedidoService recalculo de importes', () => {
     expect(createRepo.save).not.toHaveBeenCalled();
   });
 
-  it('restaura el compromiso si falla el guardado de la aprobacion', async () => {
+  it('no mueve stock si falla el guardado de la aprobacion de transferencia', async () => {
     const pedido = {
       id: 902,
       external_id: 'pedido-save-fallido',
@@ -2803,17 +2796,12 @@ describe('PedidoService recalculo de importes', () => {
       service.aprobarTransferencia(pedido.external_id),
     ).rejects.toThrow('fallo guardando pedido');
 
-    expect(stockService.confirmarStockLote).toHaveBeenCalledWith(
-      [{ item: 'ITEM-1', cantidad: 1, deposito: 'DEPOSITO' }],
-      undefined,
-    );
-    expect(stockService.restaurarStockConfirmadoLote).toHaveBeenCalledWith(
-      [{ item: 'ITEM-1', cantidad: 1, depositoReserva: 'DEPOSITO' }],
-      undefined,
-    );
+    expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
+    expect(stockService.restaurarStockConfirmadoLote).not.toHaveBeenCalled();
+    expect(stockService.liberarStockLote).not.toHaveBeenCalled();
   });
 
-  it('recupera una transferencia historica liberando solo el compromiso', async () => {
+  it('aprueba una transferencia historica sin tocar stock', async () => {
     const pedido = {
       id: 905,
       external_id: 'pedido-error-stock',
@@ -2836,10 +2824,7 @@ describe('PedidoService recalculo de importes', () => {
     expect(createRepo.save).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'APROBADO' }),
     );
-    expect(stockService.confirmarStockLote).toHaveBeenCalledWith(
-      [{ item: 'ITEM-SIN-STOCK', cantidad: 2, deposito: 'GARAGE' }],
-      undefined,
-    );
+    expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
     expect(stockService.restaurarStockConfirmadoLote).not.toHaveBeenCalled();
     expect(stockService.liberarStockLote).not.toHaveBeenCalled();
   });
@@ -3122,7 +3107,7 @@ describe('PedidoService recalculo de importes', () => {
     await expect(primeraAprobacion).resolves.toMatchObject({
       pedido: expect.objectContaining({ estado: 'APROBADO' }),
     });
-    expect(stockService.confirmarStockLote).toHaveBeenCalledTimes(1);
+    expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
     expect(stockService.liberarStockLote).not.toHaveBeenCalled();
   });
 });

@@ -1729,7 +1729,6 @@ export class PedidoService {
     let pedido!: Pedido;
     let comprobanteCreado!: { tipo: string; comprobante: string };
     let aprobacionNueva = false;
-    let stockConfirmado: StockConfirmado[] = [];
 
     try {
       await this.pedidoRepo.manager.transaction(async (manager) => {
@@ -1804,41 +1803,17 @@ export class PedidoService {
           comprobante: pedido.comprobante_numero,
         };
 
-        const solicitudesStock = pedido.productos.map((producto) => ({
-          item: producto.nombre,
-          cantidad: producto.cantidad,
-          deposito: producto.deposito_reserva ?? undefined,
-        }));
-        try {
-          stockConfirmado = await this.stockService.confirmarStockLote(
-            solicitudesStock,
-            pedido.stock_reserva_id ?? undefined,
-          );
-
-          pedido.estado = 'APROBADO';
-          pedido.aprobado = new Date();
-          pedido = await pedidoRepo.save(pedido);
-          aprobacionNueva = true;
-        } catch (error) {
-          if (stockConfirmado.length) {
-            await this.stockService.restaurarStockConfirmadoLote(
-              stockConfirmado,
-              pedido.stock_reserva_id ?? undefined,
-            );
-          }
-          throw error;
-        }
+        // El sistema de gestion se encarga del stock de las transferencias.
+        pedido.estado = 'APROBADO';
+        pedido.aprobado = new Date();
+        pedido = await pedidoRepo.save(pedido);
+        aprobacionNueva = true;
       });
 
       if (!aprobacionNueva) {
         return { pedido, comprobante: comprobanteCreado };
       }
 
-      this.registrarStockAlAprobarPedido(
-        pedido.external_id,
-        stockConfirmado,
-        'TRANSFERENCIA',
-      );
       await this.registrarUsoCuponSiCorresponde(pedido);
     } finally {
       this.transferenciasEnAprobacion.delete(externalId);
@@ -1869,7 +1844,7 @@ export class PedidoService {
   private registrarStockAlAprobarPedido(
     externalId: string,
     confirmaciones: StockConfirmado[],
-    origen: 'NAVE' | 'TRANSFERENCIA' | 'RECUPERACION',
+    origen: 'NAVE' | 'RECUPERACION',
   ): void {
     if (!confirmaciones.length) return;
 

@@ -43,6 +43,41 @@ describe('StkExistenciaService', () => {
     };
   }
 
+  it.each(['APROBADO', 'APROBADO_MANUAL'])(
+    'no concilia stock de una transferencia en estado %s',
+    async (estado) => {
+      const reservaRepo = {
+        find: jest.fn().mockResolvedValue([
+          { id: 'reserva-transfer', externalId: 'pedido-transfer' },
+        ]),
+      };
+      const itemsRepo = { find: jest.fn() };
+      const pedidosRepo = {
+        findOne: jest.fn().mockResolvedValue({ metodo_pago: 'transfer', estado }),
+      };
+      Object.assign(repo.manager, {
+        getRepository: (target) =>
+          target === StockReserva ? reservaRepo : itemsRepo,
+      });
+      Object.assign(pedidoItemRepo, {
+        manager: { getRepository: () => pedidosRepo },
+      });
+      const confirmar = jest.spyOn(service, 'confirmarStockLote');
+      const liberar = jest.spyOn(service, 'liberarStockLote');
+
+      await expect(service.reconciliarReservasHuerfanas()).resolves.toEqual({
+        revisadas: 1,
+        liberadas: [],
+        confirmadas: [],
+      });
+
+      expect(itemsRepo.find).not.toHaveBeenCalled();
+      expect(confirmar).not.toHaveBeenCalled();
+      expect(liberar).not.toHaveBeenCalled();
+      expect(repo.save).not.toHaveBeenCalled();
+    },
+  );
+
   it('devuelve el deposito usado al confirmar stock', async () => {
     repo.find.mockResolvedValue([
       {
