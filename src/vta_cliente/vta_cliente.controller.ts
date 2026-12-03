@@ -7,8 +7,14 @@ import {
   Put,
   Param,
   Delete,
+  BadRequestException,
+  Header,
+  HttpCode,
+  HttpStatus,
   NotFoundException,
 } from '@nestjs/common';
+import { Throttle } from '@nestjs/throttler';
+import { AuthType } from '../common/decorators/auth-type.decorator';
 import { VtaClienteService } from './vta_cliente.service';
 import { CreateVtaClienteDto } from './dto/create-vta_cliente.dto';
 import { UpdateVtaClienteDto } from './dto/update-vta_cliente.dto';
@@ -16,7 +22,28 @@ import { CreateClienteDireccionLinkDto } from './dto/create-cliente-direccion-li
 
 @Controller('vta-cliente')
 export class VtaClienteController {
-  constructor(private readonly vtaClienteService: VtaClienteService) {}
+  constructor(
+    private readonly vtaClienteService: VtaClienteService,
+  ) {}
+
+  @Post('consulta')
+  @AuthType('public')
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(HttpStatus.OK)
+  @Header('Cache-Control', 'no-store')
+  async consultarCliente(@Body('cuit') value: unknown) {
+    const cuit = typeof value === 'string' ? value.trim() : '';
+    if (!/^(?:[0-9]{11}|[0-9]{2}-[0-9]{8}-[0-9])$/.test(cuit)) {
+      throw new BadRequestException('Ingresá un CUIT de 11 dígitos.');
+    }
+
+    const resumen = await this.vtaClienteService.findCheckoutSummary(
+      cuit.replaceAll('-', ''),
+    );
+    if (!resumen) throw new NotFoundException('Cliente no encontrado.');
+
+    return resumen;
+  }
 
   @Post()
   async create(@Body() dto: CreateVtaClienteDto) {

@@ -1,4 +1,6 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { isEmail, validateSync } from 'class-validator';
+import { plainToInstance } from 'class-transformer';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { VtaCliente } from './entities/vta_cliente.entity';
@@ -7,6 +9,7 @@ import { UpdateVtaClienteDto } from './dto/update-vta_cliente.dto';
 import { CreateClienteDireccionLinkDto } from './dto/create-cliente-direccion-link.dto';
 import { ClienteDireccionLink } from './entities/cliente-direccion-link.entity';
 import type { DireccionSeparada } from '../maps/maps.service';
+import { ContactoCheckoutDto } from './dto/contacto-checkout.dto';
 
 @Injectable()
 export class VtaClienteService {
@@ -240,6 +243,140 @@ export class VtaClienteService {
       direccionSeparada: this.separarDireccionCliente(cliente),
       direccionLink,
     };
+  }
+
+  async resolverContactoCheckout(
+    cuit: string,
+    contacto: ContactoCheckoutDto,
+    datos: { email: string; telefono: string },
+  ) {
+    if (
+      !contacto ||
+      typeof contacto !== 'object' ||
+      Array.isArray(contacto) ||
+      validateSync(plainToInstance(ContactoCheckoutDto, contacto)).length
+    ) {
+      throw new BadRequestException('El contacto de checkout no es válido.');
+    }
+    if (
+      typeof cuit !== 'string' ||
+      !/^(?:\d{11}|\d{2}-\d{8}-\d)$/.test(cuit)
+    ) {
+      throw new BadRequestException('Ingresá un CUIT de 11 dígitos.');
+    }
+    const id = cuit.replaceAll('-', '');
+    const select = { id: true, email: true, telefono: true } as const;
+    const cliente =
+      (await this.repo.findOne({ select, where: { id } })) ??
+      (await this.repo.findOne({
+        select,
+        where: { id: this.formatearNumeroDocumento(id) },
+      }));
+    const cambios: Partial<Pick<VtaCliente, 'email' | 'telefono' | 'contacto'>> = {};
+    const resuelto = { ...datos };
+    for (const campo of ['email', 'telefono'] as const) {
+      const opcion = contacto[campo];
+      if (opcion === undefined) continue;
+      if (opcion.usarExistente && opcion.valor !== undefined) {
+        throw new BadRequestException(
+          `Indicá si querés conservar o modificar ${campo}.`,
+        );
+      }
+      const valor = opcion.usarExistente ? cliente?.[campo] : opcion.valor;
+      const limpio = typeof valor === 'string' ? valor.trim() : '';
+      const valido =
+        campo === 'email'
+          ? isEmail(limpio) && limpio.length <= 256
+          : /^[+\d\s().-]+$/.test(limpio) &&
+            /^\d{8,15}$/.test(limpio.replace(/\D/g, ''));
+      if (!valido || limpio.includes('*')) {
+        throw new BadRequestException(
+          `Completá ${campo} con un dato válido; no se puede usar el dato guardado o está incompleto.`,
+        );
+      }
+      resuelto[campo] =
+        opcion.usarExistente || campo === 'email'
+          ? limpio
+          : this.formatearTelefono(limpio)!;
+      if (!opcion.usarExistente) {
+        cambios[campo] = resuelto[campo];
+        if (campo === 'telefono') cambios.contacto = resuelto.telefono;
+      }
+    }
+    if (
+      !isEmail(resuelto.email ?? '') ||
+      !/^[+\d\s().-]+$/.test(resuelto.telefono ?? '') ||
+      !/^\d{8,15}$/.test((resuelto.telefono ?? '').replace(/\D/g, ''))
+    ) {
+      throw new BadRequestException('Completá email y teléfono con datos válidos.');
+    }
+    return {
+      ...resuelto,
+      clienteId: cliente?.id ?? id,
+      actualizacion:
+        cliente && Object.keys(cambios).length
+          ? { id: cliente.id, cambios }
+          : null,
+    };
+  }
+
+  async actualizarContactoCheckout(
+    actualizacion: {
+      id: string;
+      cambios: Partial<Pick<VtaCliente, 'email' | 'telefono' | 'contacto'>>;
+    },
+  ) {
+    await this.repo.update(actualizacion.id, actualizacion.cambios);
+  }
+
+  async findCheckoutSummary(cuit: string) {
+    const select = {
+      id: true,
+      razonSocial: true,
+      email: true,
+      telefono: true,
+      direccion: true,
+      localidad: true,
+      cpa: true,
+    } as const;
+    const cliente =
+      (await this.repo.findOne({ select, where: { id: cuit } })) ??
+      (await this.repo.findOne({
+        select,
+        where: { id: this.formatearNumeroDocumento(cuit) ?? cuit },
+      }));
+    if (!cliente) return null;
+
+    const { calle, numero, ciudad, codigoPostal } =
+      this.separarDireccionCliente(cliente);
+
+    return {
+      razonSocial: cliente.razonSocial,
+      ...this.ocultarContactoCheckout(cliente.email, cliente.telefono),
+      direccionSeparada: { calle, numero, ciudad, codigoPostal },
+    };
+  }
+
+  ocultarContactoCheckout(email: string | null, telefono: string | null) {
+    return { email: this.maskEmail(email), telefono: this.maskPhone(telefono) };
+  }
+
+  private maskEmail(email: string | null): string | null {
+    const value = email?.trim();
+    if (!value) return null;
+
+    const match = /^([a-z0-9])[^@\s]*@([a-z0-9])[^@\s]*\.[a-z]{2,}$/i.exec(
+      value,
+    );
+    return match ? `${match[1]}***@${match[2]}***.***` : '***';
+  }
+
+  private maskPhone(phone: string | null): string | null {
+    const value = phone?.trim();
+    if (!value) return null;
+
+    const digits = value.replace(/\D/g, '');
+    return digits.length >= 8 ? `****${digits.slice(-4)}` : '****';
   }
 
   async findDireccionLink(

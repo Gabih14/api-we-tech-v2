@@ -33,6 +33,7 @@ import { SeoModule } from './seo/seo.module';
 import { AuthModule } from './auth/auth.module';
 import { StkAtributoModule } from './stk-atributo/stk-atributo.module';
 import { AdminTaxonomiaModule } from './admin-taxonomia/admin-taxonomia.module';
+import { DevelopmentRoutesModule } from './development-routes/development-routes.module';
 import {
   DEFAULT_RATE_LIMIT_GLOBAL,
   DEFAULT_RATE_LIMIT_TTL_MS,
@@ -142,6 +143,7 @@ function getConfiguredRateLimit(
     AuthModule,
     StkAtributoModule,
     AdminTaxonomiaModule,
+    DevelopmentRoutesModule.register(),
   ],
   providers: [
     {

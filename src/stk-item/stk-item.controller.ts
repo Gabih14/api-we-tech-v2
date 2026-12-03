@@ -1,19 +1,13 @@
 import {
   Controller,
   Get,
-  Post,
-  Body,
-  Patch,
   Param,
-  Delete,
   Query,
   ParseFloatPipe,
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { StkItemService } from './stk-item.service';
-import { CreateStkItemDto } from './dto/create-stk-item.dto';
-import { UpdateStkItemDto } from './dto/update-stk-item.dto';
 import { AuthType } from '../common/decorators/auth-type.decorator';
 import { ClerkAuthGuard } from '../auth/clerk-auth.guard';
 import { MayoristaGuard } from '../ecommerce-usuarios/mayorista.guard';
@@ -24,11 +18,6 @@ export class StkItemController {
     private readonly stkItemService: StkItemService,
     private readonly config: ConfigService,
   ) {}
-
-  @Post()
-  create(@Body() createStkItemDto: CreateStkItemDto) {
-    return this.stkItemService.create(createStkItemDto);
-  }
 
   @Get()
   findAll(
@@ -154,15 +143,5 @@ export class StkItemController {
   findOne(@Param('id') id: string, @Query('atributos') atributos?: string) {
     const includeAtributos = atributos === 'true' || atributos === '1';
     return this.stkItemService.findOne(id, includeAtributos);
-  }
-
-  @Patch(':id')
-  update(@Param('id') id: string, @Body() updateStkItemDto: UpdateStkItemDto) {
-    return this.stkItemService.update(id, updateStkItemDto);
-  }
-
-  @Delete(':id')
-  remove(@Param('id') id: string) {
-    return this.stkItemService.remove(id);
   }
 }

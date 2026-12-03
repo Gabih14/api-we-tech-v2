@@ -921,6 +921,14 @@ export class StkExistenciaService {
         continue;
       }
 
+      // El stock de las transferencias aprobadas lo administra el sistema de gestion.
+      if (
+        pedido?.metodo_pago === 'transfer' &&
+        ['APROBADO', 'APROBADO_MANUAL'].includes(pedido.estado)
+      ) {
+        continue;
+      }
+
       const items = await reservaItemRepo.find({
         where: { reservaId: reserva.id },
       });

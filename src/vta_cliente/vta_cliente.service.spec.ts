@@ -27,6 +27,84 @@ describe('VtaClienteService', () => {
     service = new VtaClienteService(repo as any, direccionLinkRepo as any);
   });
 
+  describe('contacto de checkout', () => {
+    const datos = { email: 'nuevo@example.com', telefono: '2615551234' };
+    const existente = {
+      id: '20-43280228-1',
+      email: 'guardado@example.com',
+      telefono: '5492615559999',
+    };
+
+    beforeEach(() => {
+      repo.findOne.mockImplementation(async ({ where }) =>
+        where.id === existente.id ? existente : null,
+      );
+    });
+
+    it('recupera ambos contactos sin actualizar la ficha y admite CUIT con guiones', async () => {
+      const result = await service.resolverContactoCheckout(existente.id, {
+        email: { usarExistente: true }, telefono: { usarExistente: true },
+      }, datos);
+      expect(result).toEqual({
+        email: existente.email, telefono: existente.telefono, clienteId: existente.id, actualizacion: null,
+      });
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it('conserva email y actualiza solo telefono y contacto en la ficha original', async () => {
+      const result = await service.resolverContactoCheckout('20432802281', {
+        email: { usarExistente: true },
+        telefono: { usarExistente: false, valor: '0261 15 5551234' },
+      }, datos);
+      expect(result.email).toBe(existente.email);
+      expect(result.telefono).toBe('5492615551234');
+      await service.actualizarContactoCheckout(result.actualizacion!);
+      expect(repo.update).toHaveBeenCalledWith(existente.id, {
+        telefono: '5492615551234', contacto: '5492615551234',
+      });
+    });
+
+    it('modifica solo email y conserva telefono', async () => {
+      const result = await service.resolverContactoCheckout('20432802281', {
+        email: { usarExistente: false, valor: 'nuevo@example.com' },
+        telefono: { usarExistente: true },
+      }, datos);
+      await service.actualizarContactoCheckout(result.actualizacion!);
+      expect(repo.update).toHaveBeenCalledWith(existente.id, { email: datos.email });
+      expect(result.telefono).toBe(existente.telefono);
+    });
+
+    it.each([
+      { email: { usarExistente: true, valor: 'nuevo@example.com' } },
+      { email: { usarExistente: false, valor: 'm***@g***.***' } },
+      { telefono: { usarExistente: false, valor: '****1234' } },
+      { email: { usarExistente: false } },
+      { telefono: { usarExistente: false, valor: '123' } },
+    ])('rechaza decisiones contradictorias o contactos incompletos: %p', async (contacto) => {
+      await expect(service.resolverContactoCheckout('20432802281', contacto, datos))
+        .rejects.toThrow();
+      expect(repo.update).not.toHaveBeenCalled();
+    });
+
+    it('rechaza conservar un contacto inexistente', async () => {
+      repo.findOne.mockResolvedValue(null);
+      await expect(service.resolverContactoCheckout('20432802281', {
+        email: { usarExistente: true },
+      }, datos)).rejects.toThrow();
+      repo.findOne.mockResolvedValue({ ...existente, telefono: null });
+      await expect(service.resolverContactoCheckout('20432802281', {
+        telefono: { usarExistente: true },
+      }, datos)).rejects.toThrow();
+    });
+
+    it.each([null, [], 'contacto', { email: null }, { telefono: { usarExistente: 'true' } }])(
+      'valida el contacto aun sin ValidationPipe: %p', async (contacto) => {
+        await expect(service.resolverContactoCheckout('20432802281', contacto as any, datos))
+          .rejects.toThrow();
+      },
+    );
+  });
+
   describe('findOne -> direccionSeparada', () => {
     it('mapea las columnas del ERP a la misma forma que /maps/distance', async () => {
       repo.findOne.mockResolvedValue({
