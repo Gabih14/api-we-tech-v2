@@ -122,6 +122,9 @@ describe('PedidoService recalculo de importes', () => {
   };
   const vtaClienteService = {
     saveDireccionLink: jest.fn(async () => undefined),
+    resolverContactoCheckout: jest.fn(),
+    actualizarContactoCheckout: jest.fn(async () => undefined),
+    ocultarContactoCheckout: jest.fn(() => ({ email: 'n***@e***.***', telefono: '****1234' })),
   };
   const deliveryConfigService = {
     cotizarEnvio: jest.fn(),
@@ -215,6 +218,68 @@ describe('PedidoService recalculo de importes', () => {
     jest
       .spyOn(service, 'generarIntencionDePago')
       .mockResolvedValue('https://nave.test/checkout');
+  });
+
+  describe('contacto de checkout', () => {
+    it.each(['online', 'transfer'] as const)('usa el contacto resuelto en pedido y pago %s y actualiza la ficha', async (metodo_pago) => {
+      const actualizacion = { id: '20-12345678-9', cambios: { email: 'nuevo@example.com' } };
+      vtaClienteService.resolverContactoCheckout.mockResolvedValue({
+        email: 'nuevo@example.com', telefono: '5492615551234', clienteId: actualizacion.id, actualizacion,
+      });
+      stkItemRepo.findOne.mockResolvedValue(itemConPrecio('ITEM', '100'));
+      vtaComprobanteService.crearDesdePedido.mockResolvedValue({ tipo: 'FX', comprobante: 'X 1' });
+      const { pedido } = await service.crear(dtoBase({
+        metodo_pago,
+        total: 100,
+        contacto: { email: { usarExistente: false, valor: 'nuevo@example.com' }, telefono: { usarExistente: true } },
+        email: undefined!, cliente_mail: undefined!, telefono: undefined!, mobile: undefined!,
+        productos: [{ nombre: 'ITEM', cantidad: 1 }],
+      }));
+      expect(pedido).toMatchObject({ cliente_mail: 'nuevo@example.com', telefono: '****1234' });
+      expect(createRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+        cliente_mail: 'nuevo@example.com', telefono: '5492615551234', cliente_cuit: actualizacion.id,
+      }));
+      expect(vtaClienteService.actualizarContactoCheckout).toHaveBeenCalledWith(actualizacion);
+      if (metodo_pago === 'online') {
+        expect(service.generarIntencionDePago).toHaveBeenCalledWith(expect.objectContaining({
+          email: 'nuevo@example.com', cliente_mail: 'nuevo@example.com',
+          telefono: '5492615551234', mobile: '5492615551234',
+        }));
+      }
+    });
+
+    it('rechaza mascaras del flujo anterior antes de reservar stock', async () => {
+      await expect(service.crear(dtoBase({
+        telefono: '****1234', productos: [{ nombre: 'ITEM', cantidad: 1 }],
+      }))).rejects.toThrow(BadRequestException);
+      expect(stockService.reservarStockLote).not.toHaveBeenCalled();
+    });
+
+    it('conserva ambos contactos sin actualizar ficha ni revelarlos en la respuesta', async () => {
+      vtaClienteService.resolverContactoCheckout.mockResolvedValue({
+        email: 'guardado@example.com', telefono: '5492615551234',
+        clienteId: '20123456789', actualizacion: null,
+      });
+      stkItemRepo.findOne.mockResolvedValue(itemConPrecio('ITEM', '100'));
+      const { pedido } = await service.crear(dtoBase({
+        total: 100, contacto: { email: { usarExistente: true }, telefono: { usarExistente: true } },
+        productos: [{ nombre: 'ITEM', cantidad: 1 }],
+      }));
+      expect(vtaClienteService.actualizarContactoCheckout).not.toHaveBeenCalled();
+      expect(pedido).toMatchObject({ cliente_mail: 'n***@e***.***', telefono: '****1234' });
+      expect(createRepo.create).toHaveBeenCalledWith(expect.objectContaining({
+        cliente_mail: 'guardado@example.com', telefono: '5492615551234',
+      }));
+    });
+
+    it('rechaza conservar contactos ausentes antes de reservar stock', async () => {
+      vtaClienteService.resolverContactoCheckout.mockRejectedValueOnce(new BadRequestException('Sin email'));
+      await expect(service.crear(dtoBase({
+        contacto: { email: { usarExistente: true } },
+        productos: [{ nombre: 'ITEM', cantidad: 1 }],
+      }))).rejects.toThrow(BadRequestException);
+      expect(stockService.reservarStockLote).not.toHaveBeenCalled();
+    });
   });
 
   describe('complementos y combos', () => {

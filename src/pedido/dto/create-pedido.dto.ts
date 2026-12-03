@@ -11,8 +11,11 @@ import {
   Min,
   Max,
   ValidateNested,
+  ValidateIf,
+  IsObject,
 } from 'class-validator';
 import { Type } from 'class-transformer';
+import { ContactoCheckoutDto } from '../../vta_cliente/dto/contacto-checkout.dto';
 
 export class ProductoDto {
   @IsString()
@@ -66,6 +69,7 @@ export class CreatePedidoDto {
   @IsString()
   cliente_cuit: string;
 
+  @ValidateIf((dto) => dto.contacto?.email === undefined)
   @IsEmail()
   cliente_mail: string;
 
@@ -73,11 +77,19 @@ export class CreatePedidoDto {
   @IsNumber()
   total?: number;
 
+  @ValidateIf((dto) => dto.contacto?.email === undefined)
   @IsEmail()
   email: string;
 
+  @ValidateIf((dto) => dto.contacto?.telefono === undefined)
   @IsString()
   telefono: string;
+
+  @ValidateIf((_dto, value) => value !== undefined)
+  @IsObject()
+  @ValidateNested()
+  @Type(() => ContactoCheckoutDto)
+  contacto?: ContactoCheckoutDto;
 
   @IsString()
   calle: string;
@@ -110,6 +122,7 @@ export class CreatePedidoDto {
   @Length(1, 1024)
   direccionLink?: string;
 
+  @ValidateIf((dto) => dto.contacto?.telefono === undefined)
   @IsString()
   mobile: string;
 

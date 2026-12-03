@@ -28,9 +28,7 @@ describe('POST /vta-cliente/consulta', () => {
     findOne.mockReset().mockImplementation(async ({ where }) =>
       where.id === cliente.id ? cliente : null,
     );
-    const config = new ConfigService({
-      VTA_CLIENTE_REFERENCIA_SECRET: 'referencia-secreto-solo-para-pruebas',
-    });
+    const config = new ConfigService({});
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ limit: 300, ttl: 60_000 }])],
       controllers: [VtaClienteController],
@@ -59,7 +57,7 @@ describe('POST /vta-cliente/consulta', () => {
       .send({ cuit });
   }
 
-  it('devuelve el resumen del checkout con contactos tapados y una referencia estable', async () => {
+  it('devuelve el resumen del checkout con contactos tapados y sin requerir un secreto', async () => {
     const response = await consultar('20432802281')
       .expect('Cache-Control', 'no-store')
       .expect(200);
@@ -73,9 +71,7 @@ describe('POST /vta-cliente/consulta', () => {
         ciudad: 'Buenos Aires',
         codigoPostal: '1099',
       },
-      referencia: expect.stringMatching(/^[A-Za-z0-9_-]{43}$/),
     });
-    expect(response.body.referencia).not.toContain('20432802281');
     await consultar('20-43280228-1').expect(200, response.body);
     expect(findOne).toHaveBeenCalledWith({
       where: { id: cliente.id },

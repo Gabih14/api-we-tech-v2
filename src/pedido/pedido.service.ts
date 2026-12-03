@@ -153,6 +153,34 @@ export class PedidoService {
       );
     }
 
+    const contacto =
+      dto.contacto !== undefined
+        ? await this.vtaClienteService.resolverContactoCheckout(
+            dto.cliente_cuit,
+            dto.contacto,
+            { email: dto.email, telefono: dto.telefono },
+          )
+        : null;
+    if (contacto) {
+      dto = {
+        ...dto,
+        cliente_cuit: contacto.clienteId,
+        email: contacto.email,
+        cliente_mail: contacto.email,
+        telefono: contacto.telefono,
+        mobile: contacto.telefono,
+      };
+    }
+    if (
+      [dto.email, dto.cliente_mail, dto.telefono, dto.mobile].some(
+        (valor) => typeof valor === 'string' && valor.includes('*'),
+      )
+    ) {
+      throw new BadRequestException(
+        'Enviá datos completos o indicá usarExistente en contacto.',
+      );
+    }
+
     const cotizacionEnvio = await this.resolverCotizacionEnvio(dto);
     const productoEnvioCotizadoId = cotizacionEnvio?.itemId;
 
@@ -472,6 +500,11 @@ export class PedidoService {
 
     let pedidoGuardado: Pedido;
     try {
+      if (contacto?.actualizacion) {
+        await this.vtaClienteService.actualizarContactoCheckout(
+          contacto.actualizacion,
+        );
+      }
       pedidoGuardado = await this.pedidoRepo.save(pedido);
     } catch (error) {
       try {
@@ -559,7 +592,10 @@ export class PedidoService {
         direccionLink,
         clienteUbicacion,
       );
-      return { pedido: pedidoGuardado, naveUrl: callbackUrl };
+      return {
+        pedido: this.respuestaPedidoCheckout(pedidoGuardado, dto),
+        naveUrl: callbackUrl,
+      };
     }
 
     // Para pagos online, continuar con Nave
@@ -584,7 +620,10 @@ export class PedidoService {
         direccionLink,
         clienteUbicacion,
       );
-      return { pedido: pedidoGuardado, naveUrl };
+      return {
+        pedido: this.respuestaPedidoCheckout(pedidoGuardado, dto),
+        naveUrl,
+      };
     } catch (err) {
       // Rollback: liberar stock y marcar pedido como cancelado
       try {
@@ -612,6 +651,23 @@ export class PedidoService {
   }
 
   // 💳 Generar intención de pago (nueva API)
+  private respuestaPedidoCheckout(pedido: Pedido, dto: CreatePedidoDto): Pedido {
+    if (!dto.contacto) return pedido;
+    const oculto = this.vtaClienteService.ocultarContactoCheckout(
+      pedido.cliente_mail,
+      pedido.telefono ?? null,
+    );
+    return {
+      ...pedido,
+      cliente_mail: dto.contacto.email?.usarExistente
+        ? (oculto.email ?? '***')
+        : pedido.cliente_mail,
+      telefono: dto.contacto.telefono?.usarExistente
+        ? (oculto.telefono ?? '****')
+        : pedido.telefono,
+    };
+  }
+
   private normalizarDireccionLink(dto: CreatePedidoDto): string | null {
     const link = dto.direccion_link ?? dto.direccionLink;
     if (!link) return null;

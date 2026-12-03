@@ -12,9 +12,7 @@ import {
   HttpCode,
   HttpStatus,
   NotFoundException,
-  ServiceUnavailableException,
 } from '@nestjs/common';
-import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { AuthType } from '../common/decorators/auth-type.decorator';
 import { VtaClienteService } from './vta_cliente.service';
@@ -26,7 +24,6 @@ import { CreateClienteDireccionLinkDto } from './dto/create-cliente-direccion-li
 export class VtaClienteController {
   constructor(
     private readonly vtaClienteService: VtaClienteService,
-    private readonly config: ConfigService,
   ) {}
 
   @Post('consulta')
@@ -40,16 +37,8 @@ export class VtaClienteController {
       throw new BadRequestException('Ingresá un CUIT de 11 dígitos.');
     }
 
-    const secret = this.config.get<string>('VTA_CLIENTE_REFERENCIA_SECRET');
-    if (!secret || Buffer.byteLength(secret) < 32) {
-      throw new ServiceUnavailableException(
-        'Consulta de clientes no disponible.',
-      );
-    }
-
     const resumen = await this.vtaClienteService.findCheckoutSummary(
       cuit.replaceAll('-', ''),
-      secret,
     );
     if (!resumen) throw new NotFoundException('Cliente no encontrado.');
 
