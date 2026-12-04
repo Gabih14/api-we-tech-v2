@@ -8,7 +8,7 @@ describe('SeoService', () => {
 
   beforeEach(() => {
     getCatalogo.mockReset();
-    service = new SeoService({ getCatalogo } as any);
+    service = new SeoService({ leerCatalogo: getCatalogo } as any);
   });
 
   it('devuelve solo productos con variantes visibles, precio valido e imagen', async () => {

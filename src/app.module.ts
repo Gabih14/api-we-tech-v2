@@ -1,4 +1,5 @@
 import { Module } from '@nestjs/common';
+import { validateErpConfig } from './erp/erp.config';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -58,7 +59,7 @@ function getConfiguredRateLimit(
 @Module({
   imports: [
     // Cargar variables de entorno de forma global
-    ConfigModule.forRoot({ isGlobal: true }),
+    ConfigModule.forRoot({ isGlobal: true, validate: validateErpConfig }),
 
     ThrottlerModule.forRootAsync({
       imports: [ConfigModule],

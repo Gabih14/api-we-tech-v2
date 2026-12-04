@@ -1,3 +1,4 @@
+import { NgErpAdapter } from '../erp/ng-erp.adapter';
 import { NotFoundException } from '@nestjs/common';
 import { PedidoService } from './pedido.service';
 import { Pedido } from './entities/pedido.entity';
@@ -80,17 +81,15 @@ describe('Recuperacion de pedidos', () => {
     const cobros = { cobrarFactura: jest.fn() };
     const service = new PedidoService(
       repo as any,
+      new NgErpAdapter(
+        {} as any, stock as any, comprobantes as any, cobros as any,
+        {} as any, {} as any, {} as any,
+      ),
       {} as any,
       {} as any,
-      stock as any,
-      comprobantes as any,
       {} as any,
       {} as any,
-      {} as any,
-      {} as any,
-      cobros as any,
       cupon as any,
-      {} as any,
       {} as any,
     );
     const notificar = jest
@@ -237,6 +236,19 @@ describe('Recuperacion de pedidos', () => {
     await service.recuperarPedido('pedido-1', 'APROBADO');
     expect(stock.reservarStockLote).not.toHaveBeenCalled();
     expect(stock.confirmarStockLote).not.toHaveBeenCalled();
+  });
+
+  it('conserva la confirmacion actual al recuperar una transferencia a aprobado (revision pendiente E1-3)', async () => {
+    const { service, actual, stock, comprobantes, cobros } = setup();
+    actual().metodo_pago = 'transfer';
+    await service.recuperarPedido('pedido-1', 'APROBADO');
+    expect(stock.reservarStockLote).toHaveBeenCalledTimes(1);
+    expect(stock.confirmarStockLote).toHaveBeenCalledTimes(1);
+    expect(comprobantes.crearDesdePedido).toHaveBeenCalledWith(
+      expect.objectContaining({ metodo_pago: 'transfer' }),
+      false,
+    );
+    expect(cobros.cobrarFactura).not.toHaveBeenCalled();
   });
 
   it('compensa un fallo al confirmar la transaccion de pedidos', async () => {

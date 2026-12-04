@@ -1,8 +1,8 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { AdaptadorERP } from '../erp/adaptador-erp';
+import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   CatalogoProducto,
   CatalogoVariante,
-  StkItemService,
 } from '../stk-item/stk-item.service';
 import {
   hasComplementDifferentialDiscount,
@@ -12,10 +12,10 @@ import { SeoProductDto } from './seo-product.dto';
 
 @Injectable()
 export class SeoService {
-  constructor(private readonly stkItemService: StkItemService) {}
+  constructor(@Inject(AdaptadorERP) private readonly erp: AdaptadorERP) {}
 
   async getProducts(): Promise<SeoProductDto[]> {
-    const catalogo = await this.stkItemService.getCatalogo();
+    const catalogo = await this.erp.leerCatalogo();
 
     return catalogo
       .map((producto) => this.toSeoProduct(producto))

@@ -1,5 +1,7 @@
+import { AdaptadorERP } from '../erp/adaptador-erp';
 import {
   Controller,
+  Inject,
   Get,
   Post,
   Body,
@@ -15,7 +17,10 @@ import { AuthType } from '../common/decorators/auth-type.decorator';
 
 @Controller('stk-existencia')
 export class StkExistenciaController {
-  constructor(private readonly stkExistenciaService: StkExistenciaService) {}
+  constructor(
+    private readonly stkExistenciaService: StkExistenciaService,
+    @Inject(AdaptadorERP) private readonly erp: AdaptadorERP,
+  ) {}
 
   @Post()
   async create(@Body() createStkExistenciaDto: CreateStkExistenciaDto) {
@@ -24,19 +29,19 @@ export class StkExistenciaController {
 
   @Get()
   async findAll() {
-    return this.stkExistenciaService.findAll();
+    return this.erp.leerExistencias();
   }
 
   @Get('comprometidos')
   @AuthType('dashboard')
   async findComprometidosConPedidos() {
-    return this.stkExistenciaService.findComprometidosConPedidos();
+    return this.erp.findComprometidosConPedidos();
   }
 
   @Post('comprometidos/sin-pedido/restaurar')
   @AuthType('write')
   async restaurarComprometidosSinPedido() {
-    return this.stkExistenciaService.restaurarComprometidosSinPedido();
+    return this.erp.restaurarComprometidosSinPedido();
   }
 
   @Post('reservas/reconciliar')
@@ -44,7 +49,7 @@ export class StkExistenciaController {
   async reconciliarReservas(
     @Query('antiguedadMinutos') antiguedadMinutos?: string,
   ) {
-    return this.stkExistenciaService.reconciliarReservasHuerfanas(
+    return this.erp.reconciliarReservasHuerfanas(
       Number(antiguedadMinutos) || 30,
     );
   }
@@ -52,7 +57,7 @@ export class StkExistenciaController {
   @Get('reservas/:externalId')
   @AuthType('dashboard')
   async obtenerTrazabilidadReserva(@Param('externalId') externalId: string) {
-    return this.stkExistenciaService.obtenerTrazabilidadReserva(externalId);
+    return this.erp.obtenerTrazabilidadReserva(externalId);
   }
 
   @Get(':item/:deposito')
@@ -60,7 +65,7 @@ export class StkExistenciaController {
     @Param('item') item: string,
     @Param('deposito') deposito: string,
   ) {
-    return this.stkExistenciaService.findOne(item, deposito);
+    return this.erp.leerExistencia(item, deposito);
   }
 
   @Patch(':item/:deposito')
