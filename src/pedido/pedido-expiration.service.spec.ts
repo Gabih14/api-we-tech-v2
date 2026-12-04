@@ -1,3 +1,4 @@
+import { NgErpAdapter } from '../erp/ng-erp.adapter';
 jest.mock('./pedido.service', () => ({
   PedidoService: class PedidoService {},
 }));
@@ -61,9 +62,11 @@ describe('PedidoExpirationService', () => {
 
     const service = new PedidoExpirationService(
       pedidoRepo as any,
-      cobrosService as any,
+      new NgErpAdapter(
+        {} as any, stockService as any, {} as any, cobrosService as any,
+        {} as any, {} as any, {} as any,
+      ),
       pedidoService as any,
-      stockService as any,
     );
 
     return { service, pedidoRepo, cobrosService, pedidoService, stockService };

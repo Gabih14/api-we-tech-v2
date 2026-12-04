@@ -1,3 +1,4 @@
+import { NgErpAdapter } from '../erp/ng-erp.adapter';
 import { BadRequestException, Logger } from '@nestjs/common';
 import { PedidoService } from './pedido.service';
 import { CreatePedidoDto } from './dto/create-pedido.dto';
@@ -202,17 +203,16 @@ describe('PedidoService recalculo de importes', () => {
     warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     service = new PedidoService(
       createRepo as any,
-      stkItemRepo as any,
-      stkAtributoNodoRepo as any,
-      stockService as any,
-      vtaComprobanteService as any,
+      new NgErpAdapter(
+        {} as any, stockService as any, vtaComprobanteService as any,
+        cobrosService as any, vtaClienteService as any,
+        stkItemRepo as any, stkAtributoNodoRepo as any,
+      ),
       configService as any,
       mailerService as any,
       whatsappService as any,
       telegramService as any,
-      cobrosService as any,
       cuponService as any,
-      vtaClienteService as any,
       deliveryConfigService as any,
     );
     jest
@@ -2439,6 +2439,53 @@ describe('PedidoService recalculo de importes', () => {
       expect.stringContaining('&quot;total&quot;: 90'),
     );
     expect(stockService.reservarStock).not.toHaveBeenCalled();
+  });
+
+  it('conserva el orden confirmar-comprobante-cobro en NAVE aprobado y solo consulta NAVE', async () => {
+    const pedido = {
+      id: 891, external_id: 'nave-aprobado', estado: 'PENDIENTE',
+      metodo_pago: 'online', stock_reserva_id: 'reserva',
+      productos: [{ nombre: 'SKU', cantidad: 3, deposito_reserva: 'LOCAL' }],
+    };
+    createRepo.findOne.mockResolvedValueOnce(pedido);
+    jest.spyOn(service, 'obtenerTokenDeNave').mockResolvedValue('token');
+    jest.spyOn(service as any, 'notificarSecretaria').mockResolvedValue(undefined);
+    vtaComprobanteService.crearDesdePedido.mockResolvedValueOnce({
+      tipo: 'FX', comprobante: 'X 00001 00000001',
+    });
+    const url = 'https://api.ranty.io/payment';
+    const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+      headers: new Headers({ 'content-type': 'application/json' }),
+      json: async () => ({
+        status: { name: 'APPROVED' },
+        payment_method: { type: 'card_payment', card_type: 'CREDIT' },
+      }),
+    } as Response);
+    try {
+      await expect(service.procesarNotificacionDeNave({
+        payment_check_url: url, external_payment_id: pedido.external_id,
+      })).resolves.toEqual({
+        message: 'Pedido nave-aprobado procesado correctamente', estado: 'APROBADO',
+      });
+      expect(fetchSpy).toHaveBeenCalledTimes(1);
+      expect(fetchSpy).toHaveBeenCalledWith(url, expect.any(Object));
+      expect(stockService.confirmarStockLote).toHaveBeenCalledWith(
+        [{ item: 'SKU', cantidad: 3, deposito: 'LOCAL' }], 'reserva',
+      );
+      expect(cobrosService.cobrarFactura).toHaveBeenCalledWith(
+        'FX', 'X 00001 00000001',
+        { modalidad: 'TARJETA', medioId: 'CREDITO NAVE', leyenda: null, puntoVenta: '00001' },
+      );
+      expect(stockService.confirmarStockLote.mock.invocationCallOrder[0])
+        .toBeLessThan(vtaComprobanteService.crearDesdePedido.mock.invocationCallOrder[0]);
+      expect(vtaComprobanteService.crearDesdePedido.mock.invocationCallOrder[0])
+        .toBeLessThan(cobrosService.cobrarFactura.mock.invocationCallOrder[0]);
+      expect(stockService.reservarStockLote).not.toHaveBeenCalled();
+      expect(stockService.restaurarStockConfirmadoLote).not.toHaveBeenCalled();
+      expect(stockService.liberarStockLote).not.toHaveBeenCalled();
+    } finally {
+      fetchSpy.mockRestore();
+    }
   });
 
   it('restaura el stock confirmado si falla la generacion del comprobante', async () => {

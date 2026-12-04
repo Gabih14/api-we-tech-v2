@@ -1,0 +1,27 @@
+import { Module } from '@nestjs/common';
+import { TypeOrmModule } from '@nestjs/typeorm';
+import { StkItem } from './entities/stk-item.entity';
+import { StkAtributo } from './entities/stk-atributo.entity';
+import { StkAtributoNodo } from './entities/stk-atributo-nodo.entity';
+import { StkAtributoArbol } from './entities/stk-atributo-arbol.entity';
+import { StkFamilia } from '../stk_familia/entities/stk_familia.entity';
+import { StkItemService } from './stk-item.service';
+import { StkPrecioModule } from 'src/stk-precio/stk-precio.module';
+import { DeliveryConfigModule } from '../delivery-config/delivery-config.module';
+
+@Module({
+  imports: [
+    TypeOrmModule.forFeature([
+      StkItem,
+      StkAtributo,
+      StkAtributoNodo,
+      StkAtributoArbol,
+      StkFamilia,
+    ]),
+    StkPrecioModule,
+    DeliveryConfigModule,
+  ],
+  providers: [StkItemService],
+  exports: [StkItemService],
+})
+export class StkItemDataModule {}

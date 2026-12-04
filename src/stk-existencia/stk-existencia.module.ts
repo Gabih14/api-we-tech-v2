@@ -1,26 +1,11 @@
 import { Module } from '@nestjs/common';
-import { TypeOrmModule } from '@nestjs/typeorm';
-import { StkExistenciaService } from './stk-existencia.service';
+import { StkExistenciaDataModule } from './stk-existencia-data.module';
 import { StkExistenciaController } from './stk-existencia.controller';
-import { StkExistencia } from './entities/stk-existencia.entity';
-import { Pedido } from 'src/pedido/entities/pedido.entity';
-import { PedidoItem } from 'src/pedido/entities/pedido-item.entity';
-import { StockReserva } from './entities/stock-reserva.entity';
-import { StockReservaItem } from './entities/stock-reserva-item.entity';
-import { StockReservaEvento } from './entities/stock-reserva-evento.entity';
+import { ErpModule } from '../erp/erp.module';
 
 @Module({
-  imports: [
-    TypeOrmModule.forFeature([
-      StkExistencia,
-      StockReserva,
-      StockReservaItem,
-      StockReservaEvento,
-    ]),
-    TypeOrmModule.forFeature([Pedido, PedidoItem], 'back'),
-  ],
+  imports: [StkExistenciaDataModule, ErpModule],
   controllers: [StkExistenciaController],
-  providers: [StkExistenciaService],
-  exports: [StkExistenciaService],
+  exports: [StkExistenciaDataModule],
 })
 export class StkExistenciaModule {}

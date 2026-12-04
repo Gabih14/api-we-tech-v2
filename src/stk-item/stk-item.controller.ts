@@ -1,5 +1,6 @@
 import {
   Controller,
+  Inject,
   Get,
   Param,
   Query,
@@ -7,7 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { StkItemService } from './stk-item.service';
+import { AdaptadorERP } from '../erp/adaptador-erp';
 import { AuthType } from '../common/decorators/auth-type.decorator';
 import { ClerkAuthGuard } from '../auth/clerk-auth.guard';
 import { MayoristaGuard } from '../ecommerce-usuarios/mayorista.guard';
@@ -15,7 +16,8 @@ import { MayoristaGuard } from '../ecommerce-usuarios/mayorista.guard';
 @Controller('stk-item')
 export class StkItemController {
   constructor(
-    private readonly stkItemService: StkItemService,
+    @Inject(AdaptadorERP)
+    private readonly erp: AdaptadorERP,
     private readonly config: ConfigService,
   ) {}
 
@@ -30,7 +32,7 @@ export class StkItemController {
     @Query('marca') marca?: string,
     @Query('color') color?: string,
   ) {
-    return this.stkItemService.findAll({
+    return this.erp.listarItems({
       material,
       submaterial,
       sublinea,
@@ -45,7 +47,7 @@ export class StkItemController {
   /** Valores disponibles por clase de atributo, para poblar los selects de filtros. */
   @Get('atributos/facetas')
   getFacetasAtributos() {
-    return this.stkItemService.getFacetasAtributos();
+    return this.erp.getFacetasAtributos();
   }
 
   /**
@@ -64,7 +66,7 @@ export class StkItemController {
     @Query('marca') marca?: string,
     @Query('color') color?: string,
   ) {
-    return this.stkItemService.getCatalogo({
+    return this.erp.leerCatalogo({
       material,
       submaterial,
       sublinea,
@@ -98,7 +100,7 @@ export class StkItemController {
 
     return {
       minimumPurchaseKg,
-      products: await this.stkItemService.getCatalogo(
+      products: await this.erp.leerCatalogo(
         {
           material,
           submaterial,
@@ -120,7 +122,7 @@ export class StkItemController {
     @Query('provincia') provincia?: string,
     @Query('departamento') departamento?: string,
   ) {
-    return this.stkItemService.getCostoEnvio(
+    return this.erp.getCostoEnvio(
       distancia,
       provincia,
       departamento,
@@ -131,17 +133,17 @@ export class StkItemController {
   @Get('envios-clientes')
   @AuthType('dashboard')
   getItemsEnviosAClientes() {
-    return this.stkItemService.getItemsEnviosAClientes();
+    return this.erp.getItemsEnviosAClientes();
   }
 
   @Get(':id/atributos')
   getAtributos(@Param('id') id: string) {
-    return this.stkItemService.getAtributos(id);
+    return this.erp.getAtributos(id);
   }
 
   @Get(':id')
   findOne(@Param('id') id: string, @Query('atributos') atributos?: string) {
     const includeAtributos = atributos === 'true' || atributos === '1';
-    return this.stkItemService.findOne(id, includeAtributos);
+    return this.erp.leerItem(id, includeAtributos);
   }
 }

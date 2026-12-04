@@ -1,6 +1,6 @@
+import { AdaptadorERP } from '../erp/adaptador-erp';
 // src/pedido/pedido.service.ts
 import {
-  forwardRef,
   Inject,
   Injectable,
   NotFoundException,
@@ -16,25 +16,19 @@ import { Pedido } from './entities/pedido.entity';
 import { Brackets, Repository } from 'typeorm';
 import { CreatePedidoDto } from './dto/create-pedido.dto';
 import {
-  StkExistenciaService,
   StockConfirmado,
   StockReservado,
 } from 'src/stk-existencia/stk-existencia.service';
 import { StkItem } from 'src/stk-item/entities/stk-item.entity';
-import { StkAtributo } from 'src/stk-item/entities/stk-atributo.entity';
-import { StkAtributoNodo } from 'src/stk-item/entities/stk-atributo-nodo.entity';
-import { VtaComprobanteService } from 'src/vta-comprobante/vta-comprobante.service';
 import { PedidoItem } from './entities/pedido-item.entity';
 import { v4 as uuidv4 } from 'uuid';
 import { ConfigService } from '@nestjs/config';
 import { MailerService } from 'src/mailer/mailer.service';
 import { WhatsappService } from 'src/whatsapp/whatsapp.service';
 import { TelegramService } from 'src/telegram/telegram.service';
-import { CobrosService } from 'src/vta-comprobante/cobros.service';
 import { GetPedidosDashboardDto } from './dto/get-pedidos-dashboard.dto';
 import { CuponService } from 'src/cupon/cupon.service';
 import { CuponCategoriaAplicable } from 'src/cupon/entities/cupon.entity';
-import { VtaClienteService } from 'src/vta_cliente/vta_cliente.service';
 import {
   FILAMENT_CATEGORIES,
   getDiscountPercentageForFilament,
@@ -109,17 +103,8 @@ export class PedidoService {
     @InjectRepository(Pedido, 'back') // 👈 Base de datos propia
     private readonly pedidoRepo: Repository<Pedido>,
 
-    @InjectRepository(StkItem) // 👈 Viene de la base original
-    private readonly stkItemRepo: Repository<StkItem>,
-
-    @InjectRepository(StkAtributoNodo) // 👈 Atributos (misma base Nacional)
-    private readonly stkAtributoNodoRepo: Repository<StkAtributoNodo>,
-
-    @Inject(forwardRef(() => StkExistenciaService))
-    private readonly stockService: StkExistenciaService,
-
-    @Inject(forwardRef(() => VtaComprobanteService))
-    private readonly vtaComprobanteService: VtaComprobanteService,
+    @Inject(AdaptadorERP)
+    private readonly erp: AdaptadorERP,
 
     private readonly configService: ConfigService,
 
@@ -129,11 +114,7 @@ export class PedidoService {
 
     private readonly telegramService: TelegramService,
 
-    private readonly cobrosService: CobrosService,
-
     private readonly cuponService: CuponService,
-
-    private readonly vtaClienteService: VtaClienteService,
 
     private readonly deliveryConfigService: DeliveryConfigService,
   ) {}
@@ -155,7 +136,7 @@ export class PedidoService {
 
     const contacto =
       dto.contacto !== undefined
-        ? await this.vtaClienteService.resolverContactoCheckout(
+        ? await this.erp.resolverContactoCheckout(
             dto.cliente_cuit,
             dto.contacto,
             { email: dto.email, telefono: dto.telefono },
@@ -210,10 +191,7 @@ export class PedidoService {
     let pesoTotalKg = 0;
 
     for (const producto of dto.productos) {
-      const item = await this.stkItemRepo.findOne({
-        where: { id: producto.nombre },
-        relations: ['stkPrecios', 'stkPrecios.moneda'],
-      });
+      const item = await this.erp.leerItemCheckout(producto.nombre);
 
       if (!item) {
         throw new NotFoundException(
@@ -246,7 +224,7 @@ export class PedidoService {
       // descuento por cantidad, en vez de parsear prefijos del id.
       const identidad: FilamentIdentity = esProductoEnvio
         ? { category: item.grupo }
-        : await this.obtenerIdentidadFilamento(item);
+        : await this.erp.leerIdentidadFilamento(item);
       const aplicaDescuentoDiferencialPorCantidad =
         !esProductoEnvio &&
         isEligibleForQuantityDiscountByAttributes(identidad, peso ?? 0);
@@ -428,7 +406,7 @@ export class PedidoService {
     });
 
     const externalId = uuidv4().replace(/-/g, '');
-    const reservas = await this.stockService.reservarStockLote(
+    const reservas = await this.erp.crearPedido(
       productosValidados.map((producto) => ({
         item: producto.nombre,
         cantidad: producto.cantidad,
@@ -501,14 +479,14 @@ export class PedidoService {
     let pedidoGuardado: Pedido;
     try {
       if (contacto?.actualizacion) {
-        await this.vtaClienteService.actualizarContactoCheckout(
+        await this.erp.actualizarContactoCheckout(
           contacto.actualizacion,
         );
       }
       pedidoGuardado = await this.pedidoRepo.save(pedido);
     } catch (error) {
       try {
-        await this.stockService.liberarStockLote(
+        await this.erp.liberar(
           reservasRealizadas.map((reservado) => ({
             item: reservado.nombre,
             cantidad: reservado.cantidad,
@@ -535,13 +513,13 @@ export class PedidoService {
     if (pedidoGuardado.metodo_pago === 'transfer') {
       try {
         const comp =
-          await this.vtaComprobanteService.crearDesdePedido(pedidoGuardado);
+          await this.erp.crearComprobante(pedidoGuardado);
         pedidoGuardado.comprobante_tipo = comp.tipo;
         pedidoGuardado.comprobante_numero = comp.comprobante;
         await this.pedidoRepo.save(pedidoGuardado);
       } catch (err) {
         try {
-          await this.stockService.liberarStockLote(
+          await this.erp.liberar(
             reservasRealizadas.map((producto) => ({
               item: producto.nombre,
               cantidad: producto.cantidad,
@@ -627,7 +605,7 @@ export class PedidoService {
     } catch (err) {
       // Rollback: liberar stock y marcar pedido como cancelado
       try {
-        await this.stockService.liberarStockLote(
+        await this.erp.liberar(
           productosValidados.map((producto) => ({
             item: producto.nombre,
             cantidad: producto.cantidad,
@@ -653,7 +631,7 @@ export class PedidoService {
   // 💳 Generar intención de pago (nueva API)
   private respuestaPedidoCheckout(pedido: Pedido, dto: CreatePedidoDto): Pedido {
     if (!dto.contacto) return pedido;
-    const oculto = this.vtaClienteService.ocultarContactoCheckout(
+    const oculto = this.erp.ocultarContactoCheckout(
       pedido.cliente_mail,
       pedido.telefono ?? null,
     );
@@ -686,7 +664,7 @@ export class PedidoService {
     }
 
     try {
-      await this.vtaClienteService.saveDireccionLink(dto.cliente_cuit, {
+      await this.erp.saveDireccionLink(dto.cliente_cuit, {
         link: direccionLink,
         direccionTexto,
         etiqueta: 'checkout',
@@ -1073,7 +1051,7 @@ export class PedidoService {
             console.log(
               `🔄 Pedido ${pedido.external_id} estaba CANCELADO. Re-reservando stock...`,
             );
-            const nuevasReservas = await this.stockService.reservarStockLote(
+            const nuevasReservas = await this.erp.crearPedido(
               pedido.productos.map((producto) => ({
                 item: producto.nombre,
                 cantidad: producto.cantidad,
@@ -1095,7 +1073,7 @@ export class PedidoService {
           pedido.estado = 'APROBADO';
           pedido.aprobado = new Date();
 
-          stockConfirmado = await this.stockService.confirmarStockLote(
+          stockConfirmado = await this.erp.confirmarStockLote(
             pedido.productos.map((producto) => ({
               item: producto.nombre,
               cantidad: producto.cantidad,
@@ -1109,7 +1087,7 @@ export class PedidoService {
 
           try {
             const comp =
-              await this.vtaComprobanteService.crearDesdePedido(pedido);
+              await this.erp.crearComprobante(pedido);
             comprobanteCreado = {
               tipo: comp.tipo,
               comprobante: comp.comprobante,
@@ -1129,7 +1107,7 @@ export class PedidoService {
           }
 
           try {
-            await this.cobrosService.cobrarFactura(
+            await this.erp.registrarCobro(
               comprobanteCreado.tipo,
               comprobanteCreado.comprobante,
               { ...cobroNave, puntoVenta: '00001' },
@@ -1150,7 +1128,7 @@ export class PedidoService {
           // reservar; solo se restaura el compromiso confirmado.
           if (stockConfirmado.length) {
             try {
-              await this.stockService.restaurarStockConfirmadoLote(
+              await this.erp.restaurarStockConfirmadoLote(
                 stockConfirmado,
                 pedido.stock_reserva_id ?? undefined,
               );
@@ -1163,7 +1141,7 @@ export class PedidoService {
           }
           if (reservaReactivada) {
             try {
-              await this.stockService.liberarStockLote(
+              await this.erp.liberar(
                 pedido.productos.map((producto) => ({
                   item: producto.nombre,
                   cantidad: producto.cantidad,
@@ -1228,7 +1206,7 @@ export class PedidoService {
         }
         pedido.estado = 'CANCELADO';
         pedido.motivo_cancelacion = `Pago ${estado.toLowerCase()}`;
-        await this.stockService.liberarStockLote(
+        await this.erp.liberar(
           pedido.productos.map((producto) => ({
             item: producto.nombre,
             cantidad: producto.cantidad,
@@ -1433,7 +1411,7 @@ export class PedidoService {
       deposito: producto.deposito_reserva ?? undefined,
     }));
 
-    await this.stockService.liberarStockLote(
+    await this.erp.liberar(
       solicitudesStock,
       pedido.stock_reserva_id ?? undefined,
       motivo,
@@ -1492,13 +1470,13 @@ export class PedidoService {
     const compensar = async () => {
       compensacionIntentada = true;
       if (stockConfirmado.length) {
-        await this.stockService.restaurarStockConfirmadoLote(
+        await this.erp.restaurarStockConfirmadoLote(
           stockConfirmado,
           pedido.stock_reserva_id ?? undefined,
         );
       }
       if (reservaReactivada) {
-        await this.stockService.liberarStockLote(
+        await this.erp.liberar(
           reservasDelIntento,
           pedido.stock_reserva_id ?? undefined,
           'Fallo al recuperar el pedido',
@@ -1532,11 +1510,11 @@ export class PedidoService {
         }
 
         let trazabilidad: Awaited<
-          ReturnType<StkExistenciaService['obtenerTrazabilidadReserva']>
+          ReturnType<AdaptadorERP['obtenerTrazabilidadReserva']>
         > | null = null;
         try {
           trazabilidad =
-            await this.stockService.obtenerTrazabilidadReserva(externalId);
+            await this.erp.obtenerTrazabilidadReserva(externalId);
         } catch (error) {
           if (!(error instanceof NotFoundException)) throw error;
         }
@@ -1572,7 +1550,7 @@ export class PedidoService {
           if (reservaConfirmada) {
             pedido.stock_reserva_id = trazabilidad!.reserva.id;
           } else {
-            const reservas = await this.stockService.reservarStockLote(
+            const reservas = await this.erp.crearPedido(
               pedido.productos.map((producto) => ({
                 item: producto.nombre,
                 cantidad: producto.cantidad,
@@ -1600,13 +1578,13 @@ export class PedidoService {
           }
 
           if (estado === 'APROBADO' && !reservaConfirmada) {
-            stockConfirmado = await this.stockService.confirmarStockLote(
+            stockConfirmado = await this.erp.confirmarStockLote(
               solicitudesStock(),
               pedido.stock_reserva_id ?? undefined,
             );
           }
           if (estado === 'APROBADO' || pedido.metodo_pago === 'transfer') {
-            const comp = await this.vtaComprobanteService.crearDesdePedido(
+            const comp = await this.erp.crearComprobante(
               pedido,
               false,
             );
@@ -1843,7 +1821,7 @@ export class PedidoService {
           );
         }
 
-        const tieneCobro = await this.cobrosService.tieneCobroFacturaDelPedido(
+        const tieneCobro = await this.erp.tieneCobroFacturaDelPedido(
           pedido.comprobante_tipo,
           pedido.comprobante_numero,
           pedido,
@@ -1991,7 +1969,7 @@ export class PedidoService {
     const tipo = pedido.comprobante_tipo;
     const comprobante = pedido.comprobante_numero;
 
-    await this.vtaComprobanteService.eliminarComprobantePorPedido(
+    await this.erp.cancelar(
       tipo,
       comprobante,
       pedido,
@@ -2570,34 +2548,6 @@ export class PedidoService {
    * padre GENERICO). Base confiable para la elegibilidad del descuento por cantidad,
    * en vez de parsear prefijos del id.
    */
-  private async obtenerIdentidadFilamento(
-    item: StkItem,
-  ): Promise<FilamentIdentity> {
-    const arboles = item.idPadre ? [item.id, item.idPadre] : [item.id];
-    const rows = await this.stkAtributoNodoRepo
-      .createQueryBuilder('n')
-      .innerJoin(StkAtributo, 'a', 'a.id = n.atributo')
-      .select('n.arbol', 'arbol')
-      .addSelect('a.clase', 'clase')
-      .addSelect('a.nombre', 'valor')
-      .where('n.arbol IN (:...arboles)', { arboles })
-      .andWhere('a.clase IN (:...clases)', { clases: ['Marca', 'Material'] })
-      .getRawMany<{ arbol: string; clase: string; valor: string }>();
-
-    // El valor propio del ítem gana sobre el heredado del padre.
-    const valor = (clase: string): string | null =>
-      (
-        rows.find((r) => r.arbol === item.id && r.clase === clase) ??
-        rows.find((r) => r.clase === clase)
-      )?.valor ?? null;
-
-    return {
-      category: item.grupo,
-      marca: valor('Marca'),
-      material: valor('Material'),
-    };
-  }
-
   private obtenerPrecioListaCotizado(
     item: StkItem,
     lista: 'MINORISTA' | 'MINORISTA CON IVA',

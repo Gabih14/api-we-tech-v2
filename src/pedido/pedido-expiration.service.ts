@@ -1,11 +1,10 @@
-import { Injectable, Logger } from '@nestjs/common';
+import { AdaptadorERP } from '../erp/adaptador-erp';
+import { Inject, Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
 import { Pedido } from './entities/pedido.entity';
-import { CobrosService } from 'src/vta-comprobante/cobros.service';
 import { PedidoService } from './pedido.service';
-import { StkExistenciaService } from 'src/stk-existencia/stk-existencia.service';
 
 type BusinessLocalParts = {
   weekday: string;
@@ -27,9 +26,9 @@ export class PedidoExpirationService {
   constructor(
     @InjectRepository(Pedido, 'back')
     private readonly pedidoRepo: Repository<Pedido>,
-    private readonly cobrosService: CobrosService,
+    @Inject(AdaptadorERP)
+    private readonly erp: AdaptadorERP,
     private readonly pedidoService: PedidoService,
-    private readonly stockService: StkExistenciaService,
   ) {}
 
   async run(ttlMin = Number(process.env.PEDIDO_TTL_MIN || 30)) {
@@ -75,7 +74,7 @@ export class PedidoExpirationService {
           pedido.comprobante_numero
         ) {
           const tieneCobro =
-            await this.cobrosService.tieneCobroFacturaDelPedido(
+            await this.erp.tieneCobroFacturaDelPedido(
               pedido.comprobante_tipo,
               pedido.comprobante_numero,
               pedido,
@@ -89,7 +88,7 @@ export class PedidoExpirationService {
           }
 
           if (
-            await this.cobrosService.tieneCobroFactura(
+            await this.erp.tieneCobroFactura(
               pedido.comprobante_tipo,
               pedido.comprobante_numero,
             )
@@ -174,13 +173,13 @@ export class PedidoExpirationService {
       if (!tipo || !comprobante) continue;
 
       try {
-        const tieneCobro = await this.cobrosService.tieneCobroFacturaDelPedido(
+        const tieneCobro = await this.erp.tieneCobroFacturaDelPedido(
           tipo,
           comprobante,
           pedido,
         );
         if (!tieneCobro) {
-          if (await this.cobrosService.tieneCobroFactura(tipo, comprobante)) {
+          if (await this.erp.tieneCobroFactura(tipo, comprobante)) {
             await this.marcarRequiereAtencion(pedido);
           }
           continue;
@@ -209,7 +208,7 @@ export class PedidoExpirationService {
     );
     try {
       const resultado =
-        await this.stockService.reconciliarReservasHuerfanas(antiguedadMinutos);
+        await this.erp.reconciliarReservasHuerfanas(antiguedadMinutos);
       if (resultado.liberadas.length || resultado.confirmadas.length) {
         this.logger.warn(
           `Reconciliacion de reservas: ${resultado.liberadas.length} liberadas, ${resultado.confirmadas.length} confirmadas`,
