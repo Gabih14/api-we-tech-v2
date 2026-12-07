@@ -13,6 +13,7 @@ import { VtaClienteService } from './vta_cliente.service';
 
 describe('POST /vta-cliente/consulta', () => {
   const findOne = jest.fn();
+  const findDireccionLink = jest.fn();
   const cliente = {
     id: '20-43280228-1',
     razonSocial: 'Comercio Ejemplo',
@@ -29,6 +30,7 @@ describe('POST /vta-cliente/consulta', () => {
     findOne.mockReset().mockImplementation(async ({ where }) =>
       where.id === cliente.id ? cliente : null,
     );
+    findDireccionLink.mockReset().mockResolvedValue(null);
     const config = new ConfigService({});
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ limit: 300, ttl: 60_000 }])],
@@ -37,7 +39,10 @@ describe('POST /vta-cliente/consulta', () => {
         VtaClienteService,
         { provide: ConfigService, useValue: config },
         { provide: getRepositoryToken(VtaCliente), useValue: { findOne } },
-        { provide: getRepositoryToken(ClienteDireccionLink, 'back'), useValue: {} },
+        {
+          provide: getRepositoryToken(ClienteDireccionLink, 'back'),
+          useValue: { findOne: findDireccionLink },
+        },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
       ],
     }).compile();
@@ -59,6 +64,12 @@ describe('POST /vta-cliente/consulta', () => {
   }
 
   it('devuelve el resumen del checkout con contactos tapados y sin requerir un secreto', async () => {
+    const link = 'https://maps.google.com/?q=Av+Independencia+123';
+    findDireccionLink.mockImplementation(async ({ where }) =>
+      where.clienteId === '20432802281'
+        ? { clienteId: where.clienteId, link, direccionTexto: cliente.direccion }
+        : null,
+    );
     const response = await consultar('20432802281')
       .expect('Cache-Control', 'no-store')
       .expect(200);
@@ -67,6 +78,7 @@ describe('POST /vta-cliente/consulta', () => {
       email: 'm***@g***.***',
       telefono: '****1234',
       observaciones: 'Entregar por la entrada lateral.',
+      direccionLink: { link },
       direccionSeparada: {
         calle: 'Av. Independencia',
         numero: '123',
@@ -90,12 +102,24 @@ describe('POST /vta-cliente/consulta', () => {
     });
   });
 
+  it('encuentra el link guardado con un CUIT con guiones', async () => {
+    const link = 'https://maps.google.com/?q=Av+Independencia+123';
+    findDireccionLink.mockImplementation(async ({ where }) =>
+      where.clienteId === cliente.id ? { link } : null,
+    );
+
+    const response = await consultar('20432802281').expect(200);
+
+    expect(response.body.direccionLink).toEqual({ link });
+  });
+
   it('devuelve observaciones nulas cuando el cliente no tiene notas', async () => {
     findOne.mockResolvedValueOnce({ ...cliente, observaciones: null });
 
     const response = await consultar('20432802281').expect(200);
 
     expect(response.body.observaciones).toBeNull();
+    expect(response.body.direccionLink).toBeNull();
   });
 
   it('valida el CUIT y mantiene protegida la consulta completa', async () => {
