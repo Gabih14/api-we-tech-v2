@@ -10,6 +10,8 @@ import {
 import { objetoWg, WgApiError } from './wg-api-error';
 import { WgApiClient } from './wg-api.client';
 import { mapearAltaPedidoWg } from './wg-order.mapper';
+import type { AltaPedidoWg } from './wg-contracts';
+import type { CobroWg } from './wg-payment';
 
 @Injectable()
 export class WgErpAdapter extends AdaptadorERP implements OperacionesPedidoERP {
@@ -18,9 +20,17 @@ export class WgErpAdapter extends AdaptadorERP implements OperacionesPedidoERP {
   }
 
   async crearPedido(pedido: PedidoParaERP): Promise<ResultadoPedidoERP> {
-    const cuerpo = mapearAltaPedidoWg(pedido);
+    return this.enviarAlta(mapearAltaPedidoWg(pedido));
+  }
+
+  async enviarAlta(cuerpo: AltaPedidoWg): Promise<ResultadoPedidoERP> {
     const respuesta = await this.client.crearPedido(cuerpo);
-    return this.mapearPedido(respuesta, pedido.externalId, true);
+    return this.mapearPedido(respuesta, cuerpo.externalId, true);
+  }
+
+  async registrarCobro(externalId: string, cuerpo: CobroWg): Promise<ResultadoPedidoERP> {
+    const respuesta = await this.client.registrarCobro(externalId, cuerpo);
+    return this.mapearPedido(respuesta, externalId, true);
   }
 
   async consultarPedido(externalId: string): Promise<ResultadoPedidoERP> {

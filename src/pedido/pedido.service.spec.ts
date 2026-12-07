@@ -1,4 +1,5 @@
 import { NgErpAdapter } from '../erp/ng-erp.adapter';
+import { ErpOutboxService } from '../erp/outbox/erp-outbox.service';
 import { ErpResolver } from '../erp/erp-resolver.service';
 import { BadRequestException, Logger } from '@nestjs/common';
 import { PedidoService } from './pedido.service';
@@ -134,6 +135,7 @@ describe('PedidoService recalculo de importes', () => {
   };
 
   let service: PedidoService;
+  const wgOutbox = { registrarPago: jest.fn() };
   let warnSpy: jest.SpyInstance;
 
   const dtoBase = (
@@ -217,6 +219,7 @@ describe('PedidoService recalculo de importes', () => {
       telegramService as any,
       cuponService as any,
       deliveryConfigService as any,
+      wgOutbox as unknown as ErpOutboxService,
     );
     jest
       .spyOn(service, 'generarIntencionDePago')
@@ -2447,6 +2450,42 @@ describe('PedidoService recalculo de importes', () => {
     );
     expect(stockService.reservarStock).not.toHaveBeenCalled();
   });
+
+  it.each([['DEBIT', 'debito'], ['CREDIT', 'credito']])(
+    'guarda un pago WG %s verificado sin ejecutar operaciones NG',
+    async (cardType, tarjeta) => {
+      const pedido = {
+        id: 890, erp_camino: 'WG', external_id: 'test-wg-nave',
+        estado: 'PENDIENTE', metodo_pago: 'online',
+      };
+      createRepo.findOne.mockResolvedValueOnce(pedido);
+      jest.spyOn(service, 'obtenerTokenDeNave').mockResolvedValue('token');
+      const fetchSpy = jest.spyOn(global, 'fetch').mockResolvedValue({
+        ok: true, headers: new Headers({ 'content-type': 'application/json' }),
+        json: async () => ({ payment: {
+          id: 'pago-789', external_payment_id: pedido.external_id,
+          status: { name: 'APPROVED' },
+          payment_method: { type: 'card_payment', card_type: cardType },
+          transactions: [{ auth_data: { operation_id: 'op-789' }, amount: { currency: 'ARS', value: '100.01' } }],
+        } }),
+      } as Response);
+      try {
+        await expect(service.procesarNotificacionDeNave({
+          external_payment_id: pedido.external_id, payment_check_url: 'https://api.ranty.io/payment',
+        })).resolves.toMatchObject({ estado: 'PENDIENTE' });
+        expect(wgOutbox.registrarPago).toHaveBeenCalledWith(pedido.id, {
+          medio: 'NAVE', referencia: 'pago-789', operacion: 'op-789',
+          importeCentavos: 10001, tarjeta, identidadVerificada: true,
+        });
+        expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
+        expect(vtaComprobanteService.crearDesdePedido).not.toHaveBeenCalled();
+        expect(cobrosService.cobrarFactura).not.toHaveBeenCalled();
+        expect(createRepo.save).not.toHaveBeenCalled();
+      } finally {
+        fetchSpy.mockRestore();
+      }
+    },
+  );
 
   it('conserva el orden confirmar-comprobante-cobro en NAVE aprobado y solo consulta NAVE', async () => {
     const pedido = {

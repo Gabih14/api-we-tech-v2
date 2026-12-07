@@ -1,5 +1,7 @@
 import type { NgErpOperations } from '../erp/ng-erp-operations';
 import { ErpResolver } from '../erp/erp-resolver.service';
+import { ErpOutboxService } from '../erp/outbox/erp-outbox.service';
+import { mapearPagoNaveWg } from './nave-payment-wg.mapper';
 // src/pedido/pedido.service.ts
 import {
   Injectable,
@@ -116,6 +118,7 @@ export class PedidoService {
     private readonly cuponService: CuponService,
 
     private readonly deliveryConfigService: DeliveryConfigService,
+    private readonly wgOutbox: ErpOutboxService,
   ) {}
 
   // 🧾 Crear pedido e intención de pago
@@ -957,7 +960,8 @@ export class PedidoService {
     }
 
     // Idempotencia: si ya fue procesado, no repetir
-    if (pedido.estado !== 'PENDIENTE' && pedido.estado !== 'CANCELADO') {
+    const esWg = pedido.erp_camino === 'WG';
+    if (!esWg && pedido.estado !== 'PENDIENTE' && pedido.estado !== 'CANCELADO') {
       console.log(
         `ℹ Pedido ${pedido.external_id} ya procesado (${pedido.estado}).`,
       );
@@ -967,7 +971,7 @@ export class PedidoService {
       };
     }
 
-    const erp = this.erpResolver.resolver(pedido.erp_camino);
+    const erp = esWg ? null : this.erpResolver.resolver(pedido.erp_camino);
 
     // Consultar estado real del pago en Nave
     const resp = await fetch(payment_check_url, {
@@ -978,7 +982,10 @@ export class PedidoService {
         Accept: 'application/json',
       },
     });
-    console.log('📡 Verificando estado de pago en Nave...', payment_check_url);
+    if (esWg && !resp.ok) {
+      throw new HttpException('Nave no confirmó la verificación del pago', HttpStatus.BAD_GATEWAY);
+    }
+    if (!esWg) console.log('📡 Verificando estado de pago en Nave...', payment_check_url);
     const contentType = resp.headers.get('content-type') || '';
     let pago: any = null;
     if (contentType.includes('application/json')) {
@@ -987,7 +994,7 @@ export class PedidoService {
       } catch (error: any) {
         console.error(
           '❌ Error parseando JSON de verificación de pago:',
-          error?.message || error,
+          esWg ? 'respuesta inválida' : error?.message || error,
         );
         throw new HttpException(
           {
@@ -1004,7 +1011,7 @@ export class PedidoService {
       console.error('❌ Verificación de pago no retornó JSON:', {
         status: resp.status,
         contentType,
-        body: raw?.slice(0, 500),
+        body: esWg ? undefined : raw?.slice(0, 500),
       });
       throw new HttpException(
         {
@@ -1018,6 +1025,15 @@ export class PedidoService {
     }
     const payment = pago?.payment ?? pago;
     const estado = payment?.status?.name ?? 'PENDING';
+    if (!erp) {
+      if (estado === 'APPROVED') {
+        if (payment.external_payment_id != null && payment.external_payment_id !== pedido.external_id) {
+          throw new ConflictException('El pago verificado corresponde a otro pedido');
+        }
+        await this.wgOutbox.registrarPago(pedido.id, mapearPagoNaveWg(pago, pedido.external_id));
+      }
+      return { message: 'Notificación WG procesada', estado: pedido.estado };
+    }
     console.log('Estado de pago Nave obtenido:', {
       payment_id: payment?.id,
       estado,

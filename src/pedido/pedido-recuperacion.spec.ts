@@ -95,6 +95,7 @@ describe('Recuperacion de pedidos', () => {
       {} as any,
       cupon as any,
       {} as any,
+      {} as any,
     );
     const notificar = jest
       .spyOn(service as any, 'notificarPedidoAprobado')

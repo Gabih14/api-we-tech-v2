@@ -1,4 +1,5 @@
 import { ErpModule } from '../erp/erp.module';
+import { ErpOutboxModule } from '../erp/outbox/erp-outbox.module';
 // src/pedido/pedido.module.ts
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -22,6 +23,7 @@ import { DeliveryConfigModule } from '../delivery-config/delivery-config.module'
     TelegramModule,
     CuponModule,
     ErpModule,
+    ErpOutboxModule,
     DeliveryConfigModule,
   ],
   controllers: [PedidoController],
