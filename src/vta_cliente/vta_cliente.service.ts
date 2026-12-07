@@ -361,7 +361,14 @@ export class VtaClienteService {
       razonSocial: cliente.razonSocial,
       ...this.ocultarContactoCheckout(cliente.email, cliente.telefono),
       direccionSeparada: { calle, numero, ciudad, codigoPostal },
-      direccionLink: direccionLink ? { link: direccionLink.link } : null,
+      direccionLink: direccionLink
+        ? {
+            link: direccionLink.link,
+            ...(direccionLink.latitud != null && direccionLink.longitud != null
+              ? { pin: { latitud: direccionLink.latitud, longitud: direccionLink.longitud } }
+              : {}),
+          }
+        : null,
       observaciones: cliente.observaciones,
     };
   }
@@ -398,11 +405,20 @@ export class VtaClienteService {
     clienteId: string,
     dto: CreateClienteDireccionLinkDto,
   ): Promise<ClienteDireccionLink> {
+    const link = dto.link.trim();
+    const existente = dto.pin === undefined
+      ? await this.findDireccionLink(clienteId)
+      : null;
+    const actualizarPin = dto.pin !== undefined || existente?.link !== link;
     const direccionLink = this.direccionLinkRepo.create({
       clienteId,
-      link: dto.link.trim(),
+      link,
       direccionTexto: this.nullIfBlank(dto.direccionTexto),
       etiqueta: this.nullIfBlank(dto.etiqueta),
+      ...(actualizarPin && {
+        latitud: dto.pin?.latitud ?? null,
+        longitud: dto.pin?.longitud ?? null,
+      }),
     });
 
     return this.direccionLinkRepo.save(direccionLink);

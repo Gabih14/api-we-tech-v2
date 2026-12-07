@@ -14,6 +14,7 @@ import { VtaClienteService } from './vta_cliente.service';
 describe('POST /vta-cliente/consulta', () => {
   const findOne = jest.fn();
   const findDireccionLink = jest.fn();
+  const saveDireccionLink = jest.fn();
   const cliente = {
     id: '20-43280228-1',
     razonSocial: 'Comercio Ejemplo',
@@ -31,7 +32,8 @@ describe('POST /vta-cliente/consulta', () => {
       where.id === cliente.id ? cliente : null,
     );
     findDireccionLink.mockReset().mockResolvedValue(null);
-    const config = new ConfigService({});
+    saveDireccionLink.mockReset().mockImplementation(async (entidad) => entidad);
+    const config = new ConfigService({ API_TOKEN: 'token-de-prueba' });
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ limit: 300, ttl: 60_000 }])],
       controllers: [VtaClienteController],
@@ -41,7 +43,11 @@ describe('POST /vta-cliente/consulta', () => {
         { provide: getRepositoryToken(VtaCliente), useValue: { findOne } },
         {
           provide: getRepositoryToken(ClienteDireccionLink, 'back'),
-          useValue: { findOne: findDireccionLink },
+          useValue: {
+            findOne: findDireccionLink,
+            create: (entidad: Partial<ClienteDireccionLink>) => entidad,
+            save: saveDireccionLink,
+          },
         },
         { provide: APP_GUARD, useClass: ThrottlerGuard },
       ],
@@ -104,13 +110,14 @@ describe('POST /vta-cliente/consulta', () => {
 
   it('encuentra el link guardado con un CUIT con guiones', async () => {
     const link = 'https://maps.google.com/?q=Av+Independencia+123';
+    const pin = { latitud: -32.99, longitud: -68.79 };
     findDireccionLink.mockImplementation(async ({ where }) =>
-      where.clienteId === cliente.id ? { link } : null,
+      where.clienteId === cliente.id ? { link, ...pin } : null,
     );
 
     const response = await consultar('20432802281').expect(200);
 
-    expect(response.body.direccionLink).toEqual({ link });
+    expect(response.body.direccionLink).toEqual({ link, pin });
   });
 
   it('devuelve observaciones nulas cuando el cliente no tiene notas', async () => {
@@ -120,6 +127,23 @@ describe('POST /vta-cliente/consulta', () => {
 
     expect(response.body.observaciones).toBeNull();
     expect(response.body.direccionLink).toBeNull();
+  });
+
+  it('permite guardar un pin completo por CUIT y rechaza coordenadas fuera de rango', async () => {
+    const link = 'https://maps.app.goo.gl/test';
+    const guardar = (pin: object) => request(app.getHttpServer())
+      .put('/vta-cliente/20432802281/direccion-link')
+      .set('Authorization', 'Bearer token-de-prueba')
+      .send({ link, pin });
+
+    await guardar({ latitud: -32.99 }).expect(400);
+    await guardar({ latitud: -32.99, longitud: -181 }).expect(400);
+    expect(saveDireccionLink).not.toHaveBeenCalled();
+
+    await guardar({ latitud: -32.99, longitud: -68.79 }).expect(200);
+    expect(saveDireccionLink).toHaveBeenCalledWith(expect.objectContaining({
+      clienteId: '20432802281', link, latitud: -32.99, longitud: -68.79,
+    }));
   });
 
   it('valida el CUIT y mantiene protegida la consulta completa', async () => {

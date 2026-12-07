@@ -1,6 +1,7 @@
 import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import axios from 'axios';
+import type { UbicacionPinDto } from '../common/dto/ubicacion-pin.dto';
 
 type GoogleAddressComponent = {
   types?: string[];
@@ -30,6 +31,7 @@ type DestinationContext = {
   province?: string;
   country?: string;
   postalCode?: string;
+  pin?: UbicacionPinDto;
 };
 
 @Injectable()
@@ -46,16 +48,17 @@ export class MapsService {
   }
 
   async getDistanceToDestination(
-    address: string,
-    city: string,
+    address = '',
+    city = '',
     context: DestinationContext = {},
   ) {
     const destination = this.formatDestination(address, city, context);
 
     try {
-      const geocodeResult = await this.geocodeDestination(destination);
+      const { pin } = context;
+      const geocodeResult = pin ? null : await this.geocodeDestination(destination);
 
-      if (!this.isSpecificStreetAddress(geocodeResult)) {
+      if (!pin && !this.isSpecificStreetAddress(geocodeResult)) {
         return {
           error: 'La dirección es demasiado imprecisa',
           detail:
@@ -65,10 +68,9 @@ export class MapsService {
         };
       }
 
-      const specificGeocodeResult = geocodeResult as GoogleGeocodeResult & {
-        place_id: string;
-      };
-      const destinationParam = `place_id:${specificGeocodeResult.place_id}`;
+      const destinationParam = pin
+        ? `${pin.latitud},${pin.longitud}`
+        : `place_id:${geocodeResult?.place_id}`;
       const url = `https://maps.googleapis.com/maps/api/distancematrix/json?destinations=${encodeURIComponent(destinationParam)}&origins=${this.originPlaceId}&key=${this.googleApiKey}`;
 
       const response = await axios.get(url);
@@ -88,9 +90,10 @@ export class MapsService {
         distance: element.distance.text,
         duration: element.duration.text,
         destinationResolved:
-          specificGeocodeResult.formatted_address ||
-          data.destination_addresses?.[0],
-        direccionSeparada: this.separarDireccion(specificGeocodeResult),
+          (pin ? destination : geocodeResult?.formatted_address) ||
+          data.destination_addresses?.[0] ||
+          destinationParam,
+        ...(geocodeResult && { direccionSeparada: this.separarDireccion(geocodeResult) }),
         originResolved: data.origin_addresses?.[0],
         raw: element,
       };
