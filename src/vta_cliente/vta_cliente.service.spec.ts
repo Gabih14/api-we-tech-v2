@@ -330,5 +330,24 @@ describe('VtaClienteService', () => {
         etiqueta: 'Casa',
       });
     });
+
+    it('guarda ambos componentes del pin, incluyendo cero', async () => {
+      const saved = await service.saveDireccionLink('20432802281', {
+        link: 'https://maps.app.goo.gl/test',
+        pin: { latitud: 0, longitud: -68.79 },
+      });
+
+      expect(saved).toMatchObject({ latitud: 0, longitud: -68.79 });
+    });
+
+    it('conserva las coordenadas al guardar de nuevo el mismo link desde checkout', async () => {
+      const link = 'https://maps.app.goo.gl/test';
+      direccionLinkRepo.findOne.mockResolvedValueOnce({ link });
+
+      await service.saveDireccionLink('20432802281', { link, etiqueta: 'checkout' });
+
+      expect(direccionLinkRepo.save.mock.calls[0][0]).not.toHaveProperty('latitud');
+      expect(direccionLinkRepo.save.mock.calls[0][0]).not.toHaveProperty('longitud');
+    });
   });
 });

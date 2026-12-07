@@ -12,6 +12,7 @@ import {
   HttpCode,
   HttpStatus,
   NotFoundException,
+  ValidationPipe,
 } from '@nestjs/common';
 import { Throttle } from '@nestjs/throttler';
 import { AuthType } from '../common/decorators/auth-type.decorator';
@@ -77,7 +78,7 @@ export class VtaClienteController {
   @Put(':id/direccion-link')
   async saveDireccionLink(
     @Param('id') id: string,
-    @Body() dto: CreateClienteDireccionLinkDto,
+    @Body(new ValidationPipe({ transform: true })) dto: CreateClienteDireccionLinkDto,
   ) {
     return this.vtaClienteService.saveDireccionLink(id, dto);
   }

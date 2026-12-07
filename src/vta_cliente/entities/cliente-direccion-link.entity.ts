@@ -20,6 +20,12 @@ export class ClienteDireccionLink {
   @Column({ type: 'varchar', length: 100, nullable: true })
   etiqueta: string | null;
 
+  @Column({ type: 'double', nullable: true })
+  latitud: number | null;
+
+  @Column({ type: 'double', nullable: true })
+  longitud: number | null;
+
   @CreateDateColumn({ name: 'creado_en', type: 'timestamp' })
   creadoEn: Date;
 

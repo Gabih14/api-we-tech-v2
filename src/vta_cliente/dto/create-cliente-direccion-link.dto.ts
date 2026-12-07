@@ -1,4 +1,6 @@
-import { IsOptional, IsString, IsUrl, Length } from 'class-validator';
+import { Type } from 'class-transformer';
+import { IsObject, IsOptional, IsString, IsUrl, Length, ValidateNested } from 'class-validator';
+import { UbicacionPinDto } from '../../common/dto/ubicacion-pin.dto';
 
 export class CreateClienteDireccionLinkDto {
   @IsString()
@@ -16,4 +18,9 @@ export class CreateClienteDireccionLinkDto {
   @Length(0, 100)
   etiqueta?: string;
 
+  @IsOptional()
+  @IsObject()
+  @ValidateNested()
+  @Type(() => UbicacionPinDto)
+  pin?: UbicacionPinDto | null;
 }

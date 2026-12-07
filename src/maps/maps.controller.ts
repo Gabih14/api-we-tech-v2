@@ -1,4 +1,4 @@
-import { Controller, Post, Body } from '@nestjs/common';
+import { Controller, Post, Body, ValidationPipe } from '@nestjs/common';
 import { MapsService } from './maps.service';
 import { GetDistanceDto } from './dto/get-distance.dto';
 import { Throttle } from '@nestjs/throttler';
@@ -24,11 +24,12 @@ export class MapsController {
       ),
     },
   })
-  async getDistance(@Body() dto: GetDistanceDto) {
+  async getDistance(@Body(new ValidationPipe({ transform: true })) dto: GetDistanceDto) {
     return await this.mapsService.getDistanceToDestination(dto.address, dto.city, {
       province: dto.province || dto.region || dto.provincia,
       country: dto.country || dto.pais,
       postalCode: dto.postalCode || dto.postal_code || dto.codigoPostal || dto.codigo_postal,
+      pin: dto.pin,
     });
   }
 }

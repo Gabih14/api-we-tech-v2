@@ -170,4 +170,30 @@ describe('MapsService', () => {
       'address=Chile 2069, Mendoza, Mendoza, Argentina, 5500',
     );
   });
+
+  it('cotiza por coordenadas sin geocodificar la calle', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {
+        status: 'OK',
+        rows: [{ elements: [{
+          status: 'OK',
+          distance: { text: '7 km', value: 7000 },
+          duration: { text: '15 mins', value: 900 },
+        }] }],
+      },
+    });
+
+    const result = await service.getDistanceToDestination('Calle imprecisa', 'Maipú', {
+      pin: { latitud: -32.99, longitud: -68.79 },
+    });
+
+    expect(result).toMatchObject({
+      distance: '7 km',
+      destinationResolved: 'Calle imprecisa, Maipú',
+    });
+    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
+    const url = new URL(mockedAxios.get.mock.calls[0][0]);
+    expect(url.pathname).toBe('/maps/api/distancematrix/json');
+    expect(url.searchParams.get('destinations')).toBe('-32.99,-68.79');
+  });
 });
