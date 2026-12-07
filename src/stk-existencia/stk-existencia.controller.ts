@@ -1,4 +1,4 @@
-import { AdaptadorERP } from '../erp/adaptador-erp';
+import { NgErpOperations } from '../erp/ng-erp-operations';
 import {
   Controller,
   Inject,
@@ -19,7 +19,7 @@ import { AuthType } from '../common/decorators/auth-type.decorator';
 export class StkExistenciaController {
   constructor(
     private readonly stkExistenciaService: StkExistenciaService,
-    @Inject(AdaptadorERP) private readonly erp: AdaptadorERP,
+    @Inject(NgErpOperations) private readonly erp: NgErpOperations,
   ) {}
 
   @Post()

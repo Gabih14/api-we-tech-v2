@@ -1,5 +1,5 @@
-import { AdaptadorERP } from '../erp/adaptador-erp';
-import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ErpResolver } from '../erp/erp-resolver.service';
+import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
 import { In, IsNull, Not, Repository } from 'typeorm';
@@ -26,8 +26,7 @@ export class PedidoExpirationService {
   constructor(
     @InjectRepository(Pedido, 'back')
     private readonly pedidoRepo: Repository<Pedido>,
-    @Inject(AdaptadorERP)
-    private readonly erp: AdaptadorERP,
+    private readonly erpResolver: ErpResolver,
     private readonly pedidoService: PedidoService,
   ) {}
 
@@ -37,6 +36,7 @@ export class PedidoExpirationService {
     // Buscar pedidos PENDIENTES y filtrar expiracion segun minutos habiles.
     const pendientesOnline = await this.pedidoRepo.find({
       where: {
+        erp_camino: 'NG',
         estado: 'PENDIENTE',
         metodo_pago: 'online',
       },
@@ -45,6 +45,7 @@ export class PedidoExpirationService {
 
     const pendientesTransfer = await this.pedidoRepo.find({
       where: {
+        erp_camino: 'NG',
         estado: 'PENDIENTE',
         metodo_pago: 'transfer',
       },
@@ -68,13 +69,14 @@ export class PedidoExpirationService {
 
     for (const pedido of pendientes) {
       try {
+        const erp = this.erpResolver.resolver(pedido.erp_camino);
         if (
           pedido.metodo_pago === 'transfer' &&
           pedido.comprobante_tipo &&
           pedido.comprobante_numero
         ) {
           const tieneCobro =
-            await this.erp.tieneCobroFacturaDelPedido(
+            await erp.tieneCobroFacturaDelPedido(
               pedido.comprobante_tipo,
               pedido.comprobante_numero,
               pedido,
@@ -88,7 +90,7 @@ export class PedidoExpirationService {
           }
 
           if (
-            await this.erp.tieneCobroFactura(
+            await erp.tieneCobroFactura(
               pedido.comprobante_tipo,
               pedido.comprobante_numero,
             )
@@ -156,6 +158,7 @@ export class PedidoExpirationService {
 
     const pendientes = await this.pedidoRepo.find({
       where: {
+        erp_camino: 'NG',
         estado: In(['PENDIENTE', 'ERROR_STOCK', 'REQUIERE_ATENCION']),
         metodo_pago: 'transfer',
         comprobante_tipo: Not(IsNull()),
@@ -173,13 +176,14 @@ export class PedidoExpirationService {
       if (!tipo || !comprobante) continue;
 
       try {
-        const tieneCobro = await this.erp.tieneCobroFacturaDelPedido(
+        const erp = this.erpResolver.resolver(pedido.erp_camino);
+        const tieneCobro = await erp.tieneCobroFacturaDelPedido(
           tipo,
           comprobante,
           pedido,
         );
         if (!tieneCobro) {
-          if (await this.erp.tieneCobroFactura(tipo, comprobante)) {
+          if (await erp.tieneCobroFactura(tipo, comprobante)) {
             await this.marcarRequiereAtencion(pedido);
           }
           continue;
@@ -207,8 +211,8 @@ export class PedidoExpirationService {
       process.env.STOCK_RESERVA_RECONCILIATION_AGE_MIN || 30,
     );
     try {
-      const resultado =
-        await this.erp.reconciliarReservasHuerfanas(antiguedadMinutos);
+      const ng = this.erpResolver.resolver('NG');
+      const resultado = await ng.reconciliarReservasHuerfanas(antiguedadMinutos);
       if (resultado.liberadas.length || resultado.confirmadas.length) {
         this.logger.warn(
           `Reconciliacion de reservas: ${resultado.liberadas.length} liberadas, ${resultado.confirmadas.length} confirmadas`,

@@ -39,7 +39,7 @@ describe('Arranque real con WG habilitado', () => {
     expect(child.status).toBe(0);
     expect(JSON.parse(child.stdout)).toEqual({
       connections: 0,
-      error: 'WG_API_ACTIVA=true: el adaptador WG no esta implementado (E1-2)',
+      error: 'WG_API_ACTIVA=true: no esta implementado el despacho WG desde checkout (E1-2C/D)',
     });
   }, 25000);
 });

@@ -2,6 +2,7 @@ import { NotFoundException } from '@nestjs/common';
 import { Repository } from 'typeorm';
 import { DeliveryConfigService } from './delivery-config.service';
 import { DeliveryConfig } from './entities/delivery-config.entity';
+import { NgLecturasEnvio } from '../erp/ng-lecturas-envio';
 
 describe('DeliveryConfigService', () => {
   let service: DeliveryConfigService;
@@ -44,7 +45,7 @@ describe('DeliveryConfigService', () => {
     };
     service = new DeliveryConfigService(
       repository as unknown as Repository<DeliveryConfig>,
-      stkItemRepository as any,
+      new NgLecturasEnvio(stkItemRepository as any),
     );
   });
 

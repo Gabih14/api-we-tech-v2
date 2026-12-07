@@ -1,4 +1,5 @@
 import { NgErpAdapter } from '../erp/ng-erp.adapter';
+import { ErpResolver } from '../erp/erp-resolver.service';
 import { NotFoundException } from '@nestjs/common';
 import { PedidoService } from './pedido.service';
 import { Pedido } from './entities/pedido.entity';
@@ -12,6 +13,7 @@ describe('Recuperacion de pedidos', () => {
   ) {
     let guardado = {
       id: 1,
+      erp_camino: 'NG',
       external_id: 'pedido-1',
       estado: origen,
       metodo_pago: 'online',
@@ -81,9 +83,11 @@ describe('Recuperacion de pedidos', () => {
     const cobros = { cobrarFactura: jest.fn() };
     const service = new PedidoService(
       repo as any,
-      new NgErpAdapter(
-        {} as any, stock as any, comprobantes as any, cobros as any,
-        {} as any, {} as any, {} as any,
+      new ErpResolver(
+        new NgErpAdapter(
+          {} as any, stock as any, comprobantes as any, cobros as any,
+          {} as any, {} as any, {} as any,
+        ),
       ),
       {} as any,
       {} as any,

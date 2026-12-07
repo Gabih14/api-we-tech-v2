@@ -1,7 +1,8 @@
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
-import { AdaptadorERP } from './adaptador-erp';
+import { NgErpOperations } from './ng-erp-operations';
+import type { IdentificadorItemERP, ItemCheckoutERP } from './contracts/checkout-erp';
 import { StkItemService } from '../stk-item/stk-item.service';
 import { StkExistenciaService } from '../stk-existencia/stk-existencia.service';
 import { VtaComprobanteService } from '../vta-comprobante/vta-comprobante.service';
@@ -13,7 +14,7 @@ import { StkAtributoNodo } from '../stk-item/entities/stk-atributo-nodo.entity';
 import { FilamentIdentity } from '../pricing/discounts';
 
 @Injectable()
-export class NgErpAdapter extends AdaptadorERP {
+export class NgErpAdapter extends NgErpOperations {
   constructor(
     private readonly items: StkItemService,
     private readonly stock: StkExistenciaService,
@@ -184,14 +185,27 @@ export class NgErpAdapter extends AdaptadorERP {
     return this.clientes.saveDireccionLink(...args);
   }
 
-  leerItemCheckout(id: string): Promise<StkItem | null> {
-    return this.itemRepo.findOne({
+  async leerItemCheckout(id: string): Promise<ItemCheckoutERP | null> {
+    const item = await this.itemRepo.findOne({
       where: { id },
       relations: ['stkPrecios', 'stkPrecios.moneda'],
     });
+    if (!item) return null;
+
+    return {
+      id: item.id,
+      idPadre: item.idPadre,
+      grupo: item.grupo,
+      descripcion: item.descripcion,
+      precios: item.stkPrecios?.map(({ lista, precioVta, moneda }) => ({
+        lista,
+        precioVta,
+        moneda: moneda && { id: moneda.id, cotizacion: moneda.cotizacion },
+      })),
+    };
   }
 
-  async leerIdentidadFilamento(item: StkItem): Promise<FilamentIdentity> {
+  async leerIdentidadFilamento(item: IdentificadorItemERP): Promise<FilamentIdentity> {
     const arboles = item.idPadre ? [item.id, item.idPadre] : [item.id];
     const rows = await this.atributoNodoRepo
       .createQueryBuilder('n')

@@ -6,6 +6,8 @@ import { Test } from '@nestjs/testing';
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { AdaptadorERP } from './adaptador-erp';
 import { NgErpAdapter } from './ng-erp.adapter';
+import { ErpResolver } from './erp-resolver.service';
+import { WgErpAdapter } from './wg/wg-erp.adapter';
 import { StkItemModule } from '../stk-item/stk-item.module';
 import { StkItemService } from '../stk-item/stk-item.service';
 import { StkItemController } from '../stk-item/stk-item.controller';
@@ -54,6 +56,11 @@ describe('Grafo Nest ERP (sin conexiones ni scheduler)', () => {
     try {
       const erp = module.get(AdaptadorERP);
       expect(erp).toBeInstanceOf(NgErpAdapter);
+      expect(module.get(ErpResolver).resolver('NG')).toBe(erp);
+      expect(module.get(WgErpAdapter)).toBeInstanceOf(WgErpAdapter);
+      expect(() => module.get(ErpResolver).resolver('WG')).toThrow(
+        'Camino ERP no disponible',
+      );
       expect(module.get(PedidoService)).toBeDefined();
       expect(module.get(PedidoExpirationService)).toBeDefined();
       expect(module.get(StkExistenciaController)).toBeDefined();
