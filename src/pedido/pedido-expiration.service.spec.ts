@@ -1,4 +1,5 @@
 import { NgErpAdapter } from '../erp/ng-erp.adapter';
+import { ErpResolver } from '../erp/erp-resolver.service';
 jest.mock('./pedido.service', () => ({
   PedidoService: class PedidoService {},
 }));
@@ -62,9 +63,11 @@ describe('PedidoExpirationService', () => {
 
     const service = new PedidoExpirationService(
       pedidoRepo as any,
-      new NgErpAdapter(
-        {} as any, stockService as any, {} as any, cobrosService as any,
-        {} as any, {} as any, {} as any,
+      new ErpResolver(
+        new NgErpAdapter(
+          {} as any, stockService as any, {} as any, cobrosService as any,
+          {} as any, {} as any, {} as any,
+        ),
       ),
       pedidoService as any,
     );
@@ -75,6 +78,7 @@ describe('PedidoExpirationService', () => {
   it('renueva el vencimiento desde la recuperacion sin cambiar la fecha de creacion', async () => {
     jest.useFakeTimers().setSystemTime(new Date('2026-10-28T16:00:00Z'));
     const pedido = {
+      erp_camino: 'NG',
       external_id: 'recuperado', metodo_pago: 'online',
       creado: new Date('2026-01-01T12:00:00Z'),
       recuperado: new Date('2026-10-28T15:55:00Z'),
@@ -112,6 +116,7 @@ describe('PedidoExpirationService', () => {
   it('no aprueba cuando el comprobante cobrado no pertenece al pedido', async () => {
     delete process.env.PEDIDO_TRANSFER_APPROVAL_ENABLED;
     const pedido = {
+      erp_camino: 'NG',
       external_id: 'pedido-eliminado',
       comprobante_tipo: 'FX',
       comprobante_numero: 'X 00001 00000001',
@@ -131,6 +136,7 @@ describe('PedidoExpirationService', () => {
   it('marca para atencion al detectar un cobro de otro comprobante', async () => {
     delete process.env.PEDIDO_TRANSFER_APPROVAL_ENABLED;
     const pedido = {
+      erp_camino: 'NG',
       external_id: 'pedido-inconsistente',
       estado: 'PENDIENTE',
       comprobante_tipo: 'FX',
@@ -150,6 +156,7 @@ describe('PedidoExpirationService', () => {
 
   it('cancela un pedido online expirado usando el flujo completo', async () => {
     const pedido = {
+      erp_camino: 'NG',
       external_id: 'pedido-online-expirado',
       metodo_pago: 'online',
       creado: new Date(Date.now() - 31 * 60_000),
@@ -167,6 +174,7 @@ describe('PedidoExpirationService', () => {
 
   it('no cancela una transferencia expirada que ya tiene cobro', async () => {
     const pedido = {
+      erp_camino: 'NG',
       external_id: 'pedido-transfer-cobrado',
       metodo_pago: 'transfer',
       comprobante_tipo: 'FX',
@@ -219,6 +227,7 @@ describe('PedidoExpirationService', () => {
     process.env.PEDIDO_EXPIRATION_CLOSE_HOUR = '19';
     jest.useFakeTimers().setSystemTime(new Date('2026-09-02T15:59:00.000Z'));
     const pedido = {
+      erp_camino: 'NG',
       external_id: 'pedido-online-no-expirado',
       metodo_pago: 'online',
       creado: new Date('2026-09-01T22:30:00.000Z'),
@@ -233,6 +242,7 @@ describe('PedidoExpirationService', () => {
 
   it('marca para atencion y no cancela una transferencia cobrada con comprobante inconsistente', async () => {
     const pedido = {
+      erp_camino: 'NG',
       external_id: 'pedido-comprobante-inconsistente',
       estado: 'PENDIENTE',
       metodo_pago: 'transfer',
@@ -257,6 +267,7 @@ describe('PedidoExpirationService', () => {
     process.env.PEDIDO_EXPIRATION_CLOSE_HOUR = '19';
     jest.useFakeTimers().setSystemTime(new Date('2026-09-02T16:00:00.000Z'));
     const pedido = {
+      erp_camino: 'NG',
       external_id: 'pedido-online-expirado-dia-siguiente',
       metodo_pago: 'online',
       creado: new Date('2026-09-01T22:30:00.000Z'),

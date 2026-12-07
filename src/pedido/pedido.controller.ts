@@ -15,6 +15,7 @@ import {
 import { CancelarPedidoDto } from './dto/cancelar-pedido.dto';
 import { RecuperarPedidoDto } from './dto/recuperar-pedido.dto';
 import { PedidoService } from './pedido.service';
+import type { Pedido } from './entities/pedido.entity';
 import { CreatePedidoDto } from './dto/create-pedido.dto';
 import { ApiTokenGuard } from '../common/guards/api-token.guard';
 import { AuthType } from '../common/decorators/auth-type.decorator';
@@ -29,6 +30,10 @@ import {
   RATE_LIMIT_TTL_MS,
   rateLimitValue,
 } from '../common/rate-limit/rate-limit.config';
+
+function respuestaPedido({ erp_camino: _caminoInterno, ...pedido }: Pedido) {
+  return pedido;
+}
 
 @Controller('pedido')
 @UseGuards(ApiTokenGuard)
@@ -47,7 +52,8 @@ export class PedidoController {
     },
   })
   async crear(@Body() dto: CreatePedidoDto) {
-    return this.pedidoService.crear(dto);
+    const { pedido, naveUrl } = await this.pedidoService.crear(dto);
+    return { pedido: respuestaPedido(pedido), naveUrl };
   }
 
   @Post('nave-webhook')
@@ -79,7 +85,8 @@ export class PedidoController {
   @Get()
   @AuthType('dashboard')
   async listarDashboard(@Query() query: GetPedidosDashboardDto) {
-    return this.pedidoService.listarParaDashboard(query);
+    const resultado = await this.pedidoService.listarParaDashboard(query);
+    return { ...resultado, items: resultado.items.map(respuestaPedido) };
   }
 
   @Get(':externalId')
@@ -91,7 +98,7 @@ export class PedidoController {
         `Pedido con external_id ${externalId} no encontrado.`,
       );
     }
-    return pedido;
+    return respuestaPedido(pedido);
   }
 
   @Post(':externalId/cancelar')
@@ -107,7 +114,7 @@ export class PedidoController {
     );
     return {
       message: 'Pedido cancelado correctamente',
-      pedido,
+      pedido: respuestaPedido(pedido),
     };
   }
 
@@ -119,7 +126,7 @@ export class PedidoController {
       await this.pedidoService.notificarDeliveryPedidoErrorStock(externalId);
     return {
       message: 'Mensaje de delivery enviado correctamente',
-      pedido,
+      pedido: respuestaPedido(pedido),
     };
   }
 
@@ -133,6 +140,7 @@ export class PedidoController {
         ? 'El pedido ya estaba aprobado manualmente'
         : 'Pedido aprobado manualmente',
       ...resultado,
+      pedido: respuestaPedido(resultado.pedido),
     };
   }
 
@@ -152,6 +160,7 @@ export class PedidoController {
         ? 'El pedido ya estaba cancelado manualmente'
         : 'Pedido cancelado manualmente',
       ...resultado,
+      pedido: respuestaPedido(resultado.pedido),
     };
   }
 
@@ -168,7 +177,7 @@ export class PedidoController {
     );
     return {
       message: 'Pedido rechazado correctamente',
-      pedido,
+      pedido: respuestaPedido(pedido),
     };
   }
 
@@ -183,6 +192,9 @@ export class PedidoController {
       externalId,
       dto.estado,
     );
-    return { message: 'Pedido recuperado correctamente', pedido };
+    return {
+      message: 'Pedido recuperado correctamente',
+      pedido: respuestaPedido(pedido),
+    };
   }
 }

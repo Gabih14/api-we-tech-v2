@@ -5,11 +5,11 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { IsNull, Like, Not, Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { CreateDeliveryConfigDto } from './dto/create-delivery-config.dto';
 import { UpdateDeliveryConfigDto } from './dto/update-delivery-config.dto';
 import { DeliveryConfig } from './entities/delivery-config.entity';
-import { StkItem } from '../stk-item/entities/stk-item.entity';
+import { LecturasEnvioERP, type ItemEnvioERP } from '../erp/contracts/lecturas-envio-erp';
 import { DeliveryConfigDepartamento } from './entities/delivery-config-departamento.entity';
 
 export interface DeliveryQuote {
@@ -35,8 +35,7 @@ export class DeliveryConfigService {
   constructor(
     @InjectRepository(DeliveryConfig, 'back')
     private readonly deliveryConfigRepository: Repository<DeliveryConfig>,
-    @InjectRepository(StkItem)
-    private readonly stkItemRepository: Repository<StkItem>,
+    private readonly lecturasEnvio: LecturasEnvioERP,
   ) {}
 
   async create(dto: CreateDeliveryConfigDto): Promise<DeliveryConfig> {
@@ -122,11 +121,8 @@ export class DeliveryConfigService {
 
   private async buscarItemEnvAplicable(
     distancia: number,
-  ): Promise<StkItem | null> {
-    const items = await this.stkItemRepository.find({
-      where: { id: Like('ENV-%K-GM-DELIVERY') },
-      relations: ['stkPrecios', 'stkPrecios.moneda'],
-    });
+  ): Promise<ItemEnvioERP | null> {
+    const items = await this.lecturasEnvio.listarItemsPorDistancia();
 
     return (
       items
@@ -243,16 +239,13 @@ export class DeliveryConfigService {
     }
   }
 
-  private async buscarItemConPrecio(itemId: string): Promise<StkItem | null> {
-    const item = await this.stkItemRepository.findOne({
-      where: { id: itemId },
-      relations: ['stkPrecios', 'stkPrecios.moneda'],
-    });
+  private async buscarItemConPrecio(itemId: string): Promise<ItemEnvioERP | null> {
+    const item = await this.lecturasEnvio.leerItemEnvio(itemId);
     return item && this.obtenerPrecioMinorista(item) !== null ? item : null;
   }
 
   private crearCotizacion(
-    item: StkItem,
+    item: ItemEnvioERP,
     origen: DeliveryQuote['origen'],
     deliveryConfigId: number | null,
   ): DeliveryQuote {
@@ -278,8 +271,8 @@ export class DeliveryConfigService {
     };
   }
 
-  private obtenerPrecioMinorista(item: StkItem) {
-    const precio = item.stkPrecios?.find(
+  private obtenerPrecioMinorista(item: ItemEnvioERP) {
+    const precio = item.precios?.find(
       (candidate) => candidate.lista === 'MINORISTA',
     );
     if (

@@ -1,7 +1,7 @@
-import { AdaptadorERP } from '../erp/adaptador-erp';
+import type { NgErpOperations } from '../erp/ng-erp-operations';
+import { ErpResolver } from '../erp/erp-resolver.service';
 // src/pedido/pedido.service.ts
 import {
-  Inject,
   Injectable,
   NotFoundException,
   InternalServerErrorException,
@@ -19,7 +19,7 @@ import {
   StockConfirmado,
   StockReservado,
 } from 'src/stk-existencia/stk-existencia.service';
-import { StkItem } from 'src/stk-item/entities/stk-item.entity';
+import type { ItemCheckoutERP } from '../erp/contracts/checkout-erp';
 import { PedidoItem } from './entities/pedido-item.entity';
 import { v4 as uuidv4 } from 'uuid';
 import { ConfigService } from '@nestjs/config';
@@ -81,7 +81,7 @@ interface PedidoProductoMismatch {
 
 interface PedidoProductoPrecargado {
   producto: CreatePedidoDto['productos'][number];
-  item: StkItem;
+  item: ItemCheckoutERP;
   peso?: number;
   esProductoEnvio: boolean;
   categoriaProducto: CuponCategoriaAplicable;
@@ -103,8 +103,7 @@ export class PedidoService {
     @InjectRepository(Pedido, 'back') // 👈 Base de datos propia
     private readonly pedidoRepo: Repository<Pedido>,
 
-    @Inject(AdaptadorERP)
-    private readonly erp: AdaptadorERP,
+    private readonly erpResolver: ErpResolver,
 
     private readonly configService: ConfigService,
 
@@ -134,9 +133,11 @@ export class PedidoService {
       );
     }
 
+    const erpCamino = this.erpResolver.caminoPedidoNuevo();
+    const erp = this.erpResolver.resolver(erpCamino);
     const contacto =
       dto.contacto !== undefined
-        ? await this.erp.resolverContactoCheckout(
+        ? await erp.resolverContactoCheckout(
             dto.cliente_cuit,
             dto.contacto,
             { email: dto.email, telefono: dto.telefono },
@@ -191,7 +192,7 @@ export class PedidoService {
     let pesoTotalKg = 0;
 
     for (const producto of dto.productos) {
-      const item = await this.erp.leerItemCheckout(producto.nombre);
+      const item = await erp.leerItemCheckout(producto.nombre);
 
       if (!item) {
         throw new NotFoundException(
@@ -224,7 +225,7 @@ export class PedidoService {
       // descuento por cantidad, en vez de parsear prefijos del id.
       const identidad: FilamentIdentity = esProductoEnvio
         ? { category: item.grupo }
-        : await this.erp.leerIdentidadFilamento(item);
+        : await erp.leerIdentidadFilamento(item);
       const aplicaDescuentoDiferencialPorCantidad =
         !esProductoEnvio &&
         isEligibleForQuantityDiscountByAttributes(identidad, peso ?? 0);
@@ -406,7 +407,7 @@ export class PedidoService {
     });
 
     const externalId = uuidv4().replace(/-/g, '');
-    const reservas = await this.erp.crearPedido(
+    const reservas = await erp.crearPedido(
       productosValidados.map((producto) => ({
         item: producto.nombre,
         cantidad: producto.cantidad,
@@ -445,6 +446,7 @@ export class PedidoService {
       cliente_nombre: dto.cliente_nombre,
       cliente_mail: dto.email,
       external_id: externalId,
+      erp_camino: erpCamino,
       stock_reserva_id:
         reservas.find((reserva) => reserva.reservaId)?.reservaId ?? null,
       total: totalCalculado,
@@ -479,14 +481,14 @@ export class PedidoService {
     let pedidoGuardado: Pedido;
     try {
       if (contacto?.actualizacion) {
-        await this.erp.actualizarContactoCheckout(
+        await erp.actualizarContactoCheckout(
           contacto.actualizacion,
         );
       }
       pedidoGuardado = await this.pedidoRepo.save(pedido);
     } catch (error) {
       try {
-        await this.erp.liberar(
+        await erp.liberar(
           reservasRealizadas.map((reservado) => ({
             item: reservado.nombre,
             cantidad: reservado.cantidad,
@@ -513,13 +515,13 @@ export class PedidoService {
     if (pedidoGuardado.metodo_pago === 'transfer') {
       try {
         const comp =
-          await this.erp.crearComprobante(pedidoGuardado);
+          await erp.crearComprobante(pedidoGuardado);
         pedidoGuardado.comprobante_tipo = comp.tipo;
         pedidoGuardado.comprobante_numero = comp.comprobante;
         await this.pedidoRepo.save(pedidoGuardado);
       } catch (err) {
         try {
-          await this.erp.liberar(
+          await erp.liberar(
             reservasRealizadas.map((producto) => ({
               item: producto.nombre,
               cantidad: producto.cantidad,
@@ -566,12 +568,13 @@ export class PedidoService {
 
       const callbackUrl = `https://shop.wetech.ar/checkout/callback?payment_id=${externalId}`;
       await this.guardarDireccionLinkClienteDesdePedido(
+        erp,
         dto,
         direccionLink,
         clienteUbicacion,
       );
       return {
-        pedido: this.respuestaPedidoCheckout(pedidoGuardado, dto),
+        pedido: this.respuestaPedidoCheckout(pedidoGuardado, dto, erp),
         naveUrl: callbackUrl,
       };
     }
@@ -594,18 +597,19 @@ export class PedidoService {
         external_id: externalId,
       });
       await this.guardarDireccionLinkClienteDesdePedido(
+        erp,
         dto,
         direccionLink,
         clienteUbicacion,
       );
       return {
-        pedido: this.respuestaPedidoCheckout(pedidoGuardado, dto),
+        pedido: this.respuestaPedidoCheckout(pedidoGuardado, dto, erp),
         naveUrl,
       };
     } catch (err) {
       // Rollback: liberar stock y marcar pedido como cancelado
       try {
-        await this.erp.liberar(
+        await erp.liberar(
           productosValidados.map((producto) => ({
             item: producto.nombre,
             cantidad: producto.cantidad,
@@ -629,9 +633,13 @@ export class PedidoService {
   }
 
   // 💳 Generar intención de pago (nueva API)
-  private respuestaPedidoCheckout(pedido: Pedido, dto: CreatePedidoDto): Pedido {
+  private respuestaPedidoCheckout(
+    pedido: Pedido,
+    dto: CreatePedidoDto,
+    erp: NgErpOperations,
+  ): Pedido {
     if (!dto.contacto) return pedido;
-    const oculto = this.erp.ocultarContactoCheckout(
+    const oculto = erp.ocultarContactoCheckout(
       pedido.cliente_mail,
       pedido.telefono ?? null,
     );
@@ -655,6 +663,7 @@ export class PedidoService {
   }
 
   private async guardarDireccionLinkClienteDesdePedido(
+    erp: NgErpOperations,
     dto: CreatePedidoDto,
     direccionLink: string | null,
     direccionTexto: string,
@@ -664,7 +673,7 @@ export class PedidoService {
     }
 
     try {
-      await this.erp.saveDireccionLink(dto.cliente_cuit, {
+      await erp.saveDireccionLink(dto.cliente_cuit, {
         link: direccionLink,
         direccionTexto,
         etiqueta: 'checkout',
@@ -958,6 +967,8 @@ export class PedidoService {
       };
     }
 
+    const erp = this.erpResolver.resolver(pedido.erp_camino);
+
     // Consultar estado real del pago en Nave
     const resp = await fetch(payment_check_url, {
       headers: {
@@ -1051,7 +1062,7 @@ export class PedidoService {
             console.log(
               `🔄 Pedido ${pedido.external_id} estaba CANCELADO. Re-reservando stock...`,
             );
-            const nuevasReservas = await this.erp.crearPedido(
+            const nuevasReservas = await erp.crearPedido(
               pedido.productos.map((producto) => ({
                 item: producto.nombre,
                 cantidad: producto.cantidad,
@@ -1073,7 +1084,7 @@ export class PedidoService {
           pedido.estado = 'APROBADO';
           pedido.aprobado = new Date();
 
-          stockConfirmado = await this.erp.confirmarStockLote(
+          stockConfirmado = await erp.confirmarStockLote(
             pedido.productos.map((producto) => ({
               item: producto.nombre,
               cantidad: producto.cantidad,
@@ -1087,7 +1098,7 @@ export class PedidoService {
 
           try {
             const comp =
-              await this.erp.crearComprobante(pedido);
+              await erp.crearComprobante(pedido);
             comprobanteCreado = {
               tipo: comp.tipo,
               comprobante: comp.comprobante,
@@ -1107,7 +1118,7 @@ export class PedidoService {
           }
 
           try {
-            await this.erp.registrarCobro(
+            await erp.registrarCobro(
               comprobanteCreado.tipo,
               comprobanteCreado.comprobante,
               { ...cobroNave, puntoVenta: '00001' },
@@ -1128,7 +1139,7 @@ export class PedidoService {
           // reservar; solo se restaura el compromiso confirmado.
           if (stockConfirmado.length) {
             try {
-              await this.erp.restaurarStockConfirmadoLote(
+              await erp.restaurarStockConfirmadoLote(
                 stockConfirmado,
                 pedido.stock_reserva_id ?? undefined,
               );
@@ -1141,7 +1152,7 @@ export class PedidoService {
           }
           if (reservaReactivada) {
             try {
-              await this.erp.liberar(
+              await erp.liberar(
                 pedido.productos.map((producto) => ({
                   item: producto.nombre,
                   cantidad: producto.cantidad,
@@ -1206,7 +1217,7 @@ export class PedidoService {
         }
         pedido.estado = 'CANCELADO';
         pedido.motivo_cancelacion = `Pago ${estado.toLowerCase()}`;
-        await this.erp.liberar(
+        await erp.liberar(
           pedido.productos.map((producto) => ({
             item: producto.nombre,
             cantidad: producto.cantidad,
@@ -1215,7 +1226,7 @@ export class PedidoService {
           pedido.stock_reserva_id ?? undefined,
           `Pago ${estado.toLowerCase()}`,
         );
-        await this.eliminarComprobanteSiExiste(pedido);
+        await this.eliminarComprobanteSiExiste(pedido, erp);
         try {
           await this.notificarCancelacionCliente(
             pedido,
@@ -1405,13 +1416,14 @@ export class PedidoService {
       );
     }
 
+    const erp = this.erpResolver.resolver(pedido.erp_camino);
     const solicitudesStock = pedido.productos.map((producto) => ({
       item: producto.nombre,
       cantidad: producto.cantidad,
       deposito: producto.deposito_reserva ?? undefined,
     }));
 
-    await this.erp.liberar(
+    await erp.liberar(
       solicitudesStock,
       pedido.stock_reserva_id ?? undefined,
       motivo,
@@ -1419,7 +1431,7 @@ export class PedidoService {
 
     pedido.estado = 'CANCELADO';
     pedido.motivo_cancelacion = motivo;
-    await this.eliminarComprobanteSiExiste(pedido);
+    await this.eliminarComprobanteSiExiste(pedido, erp);
     const pedidoCancelado = await this.pedidoRepo.save(pedido);
 
     try {
@@ -1453,6 +1465,7 @@ export class PedidoService {
     }
 
     let pedido!: Pedido;
+    let erp!: NgErpOperations;
     let stockConfirmado: StockConfirmado[] = [];
     let reservaReactivada = false;
     let reservasDelIntento: Array<{
@@ -1470,13 +1483,13 @@ export class PedidoService {
     const compensar = async () => {
       compensacionIntentada = true;
       if (stockConfirmado.length) {
-        await this.erp.restaurarStockConfirmadoLote(
+        await erp.restaurarStockConfirmadoLote(
           stockConfirmado,
           pedido.stock_reserva_id ?? undefined,
         );
       }
       if (reservaReactivada) {
-        await this.erp.liberar(
+        await erp.liberar(
           reservasDelIntento,
           pedido.stock_reserva_id ?? undefined,
           'Fallo al recuperar el pedido',
@@ -1495,6 +1508,7 @@ export class PedidoService {
         if (!encontrado)
           throw new NotFoundException(`Pedido ${externalId} no encontrado`);
         pedido = encontrado;
+        erp = this.erpResolver.resolver(pedido.erp_camino);
         if (
           pedido.estado !== 'CANCELADO' &&
           pedido.estado !== 'CANCELADO_MANUAL'
@@ -1510,11 +1524,11 @@ export class PedidoService {
         }
 
         let trazabilidad: Awaited<
-          ReturnType<AdaptadorERP['obtenerTrazabilidadReserva']>
+          ReturnType<NgErpOperations['obtenerTrazabilidadReserva']>
         > | null = null;
         try {
           trazabilidad =
-            await this.erp.obtenerTrazabilidadReserva(externalId);
+            await erp.obtenerTrazabilidadReserva(externalId);
         } catch (error) {
           if (!(error instanceof NotFoundException)) throw error;
         }
@@ -1550,7 +1564,7 @@ export class PedidoService {
           if (reservaConfirmada) {
             pedido.stock_reserva_id = trazabilidad!.reserva.id;
           } else {
-            const reservas = await this.erp.crearPedido(
+            const reservas = await erp.crearPedido(
               pedido.productos.map((producto) => ({
                 item: producto.nombre,
                 cantidad: producto.cantidad,
@@ -1578,13 +1592,13 @@ export class PedidoService {
           }
 
           if (estado === 'APROBADO' && !reservaConfirmada) {
-            stockConfirmado = await this.erp.confirmarStockLote(
+            stockConfirmado = await erp.confirmarStockLote(
               solicitudesStock(),
               pedido.stock_reserva_id ?? undefined,
             );
           }
           if (estado === 'APROBADO' || pedido.metodo_pago === 'transfer') {
-            const comp = await this.erp.crearComprobante(
+            const comp = await erp.crearComprobante(
               pedido,
               false,
             );
@@ -1821,7 +1835,8 @@ export class PedidoService {
           );
         }
 
-        const tieneCobro = await this.erp.tieneCobroFacturaDelPedido(
+        const erp = this.erpResolver.resolver(pedido.erp_camino);
+        const tieneCobro = await erp.tieneCobroFacturaDelPedido(
           pedido.comprobante_tipo,
           pedido.comprobante_numero,
           pedido,
@@ -1961,7 +1976,10 @@ export class PedidoService {
     return cancelado;
   }
 
-  private async eliminarComprobanteSiExiste(pedido: Pedido): Promise<void> {
+  private async eliminarComprobanteSiExiste(
+    pedido: Pedido,
+    erp: NgErpOperations,
+  ): Promise<void> {
     if (!pedido.comprobante_tipo || !pedido.comprobante_numero) {
       return;
     }
@@ -1969,7 +1987,7 @@ export class PedidoService {
     const tipo = pedido.comprobante_tipo;
     const comprobante = pedido.comprobante_numero;
 
-    await this.erp.cancelar(
+    await erp.cancelar(
       tipo,
       comprobante,
       pedido,
@@ -2390,7 +2408,7 @@ export class PedidoService {
 
   private calcularProductoPedido(
     producto: CreatePedidoDto['productos'][number],
-    item: StkItem,
+    item: ItemCheckoutERP,
     porcentajeCupon: number,
     metodoPago: PedidoMetodoPago,
     peso?: number,
@@ -2549,10 +2567,10 @@ export class PedidoService {
    * en vez de parsear prefijos del id.
    */
   private obtenerPrecioListaCotizado(
-    item: StkItem,
+    item: ItemCheckoutERP,
     lista: 'MINORISTA' | 'MINORISTA CON IVA',
   ): number {
-    const precioLista = item.stkPrecios?.find(
+    const precioLista = item.precios?.find(
       (precio) => precio.lista === lista,
     );
 

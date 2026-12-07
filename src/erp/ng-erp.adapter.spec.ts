@@ -128,4 +128,35 @@ describe('NgErpAdapter delegacion', () => {
       arboles: ['SKU', 'PADRE'],
     });
   });
+
+  it('proyecta precios de checkout sin convertir importes ni exponer relaciones ERP', async () => {
+    const repo = {
+      findOne: jest.fn().mockResolvedValue({
+        id: 'SKU',
+        idPadre: null,
+        grupo: 'FILAMENTO',
+        descripcion: 'Filamento',
+        stkPrecios: [{
+          lista: 'MINORISTA',
+          precioVta: '19.5500',
+          moneda: { id: 'DOL', cotizacion: '1032.5000', stkPrecios: [] },
+        }],
+      }),
+    };
+    const adapter = new NgErpAdapter(
+      {} as any, {} as any, {} as any, {} as any, {} as any, repo as any, {} as any,
+    );
+
+    expect(await adapter.leerItemCheckout('SKU')).toEqual({
+      id: 'SKU',
+      idPadre: null,
+      grupo: 'FILAMENTO',
+      descripcion: 'Filamento',
+      precios: [{
+        lista: 'MINORISTA',
+        precioVta: '19.5500',
+        moneda: { id: 'DOL', cotizacion: '1032.5000' },
+      }],
+    });
+  });
 });

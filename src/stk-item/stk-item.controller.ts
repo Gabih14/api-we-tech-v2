@@ -8,7 +8,7 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { AdaptadorERP } from '../erp/adaptador-erp';
+import { NgErpOperations } from '../erp/ng-erp-operations';
 import { AuthType } from '../common/decorators/auth-type.decorator';
 import { ClerkAuthGuard } from '../auth/clerk-auth.guard';
 import { MayoristaGuard } from '../ecommerce-usuarios/mayorista.guard';
@@ -16,8 +16,8 @@ import { MayoristaGuard } from '../ecommerce-usuarios/mayorista.guard';
 @Controller('stk-item')
 export class StkItemController {
   constructor(
-    @Inject(AdaptadorERP)
-    private readonly erp: AdaptadorERP,
+    @Inject(NgErpOperations)
+    private readonly erp: NgErpOperations,
     private readonly config: ConfigService,
   ) {}
 

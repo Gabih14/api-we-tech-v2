@@ -1,6 +1,7 @@
 // src/pedido/entities/pedido.entity.ts
 import { Column, Entity, PrimaryGeneratedColumn, OneToMany } from 'typeorm';
 import { PedidoItem } from './pedido-item.entity';
+import { ERP_CAMINOS, type ErpCamino } from '../../erp/erp-camino';
 
 export type PedidoEstado =
   | 'PENDIENTE'
@@ -24,6 +25,9 @@ export class Pedido {
 
   @Column()
   external_id: string; // ID de Nave
+
+  @Column({ type: 'enum', enum: [...ERP_CAMINOS], default: 'NG' })
+  erp_camino: ErpCamino;
 
   @Column({ type: 'varchar', length: 36, nullable: true })
   stock_reserva_id: string | null;

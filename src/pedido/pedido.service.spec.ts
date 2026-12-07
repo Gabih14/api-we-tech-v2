@@ -1,4 +1,5 @@
 import { NgErpAdapter } from '../erp/ng-erp.adapter';
+import { ErpResolver } from '../erp/erp-resolver.service';
 import { BadRequestException, Logger } from '@nestjs/common';
 import { PedidoService } from './pedido.service';
 import { CreatePedidoDto } from './dto/create-pedido.dto';
@@ -203,10 +204,12 @@ describe('PedidoService recalculo de importes', () => {
     warnSpy = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
     service = new PedidoService(
       createRepo as any,
-      new NgErpAdapter(
-        {} as any, stockService as any, vtaComprobanteService as any,
-        cobrosService as any, vtaClienteService as any,
-        stkItemRepo as any, stkAtributoNodoRepo as any,
+      new ErpResolver(
+        new NgErpAdapter(
+          {} as any, stockService as any, vtaComprobanteService as any,
+          cobrosService as any, vtaClienteService as any,
+          stkItemRepo as any, stkAtributoNodoRepo as any,
+        ),
       ),
       configService as any,
       mailerService as any,
@@ -336,6 +339,10 @@ describe('PedidoService recalculo de importes', () => {
         27.2, 27.2, 15, 15, 25.64, null,
       ]);
       expect(pedido.productos[4].subtotal).toBe(74360);
+      expect(pedido.erp_camino).toBe('NG');
+      expect(createRepo.save).toHaveBeenCalledWith(
+        expect.objectContaining({ erp_camino: 'NG' }),
+      );
     });
 
     it.each([
@@ -2443,7 +2450,7 @@ describe('PedidoService recalculo de importes', () => {
 
   it('conserva el orden confirmar-comprobante-cobro en NAVE aprobado y solo consulta NAVE', async () => {
     const pedido = {
-      id: 891, external_id: 'nave-aprobado', estado: 'PENDIENTE',
+      id: 891, erp_camino: 'NG', external_id: 'nave-aprobado', estado: 'PENDIENTE',
       metodo_pago: 'online', stock_reserva_id: 'reserva',
       productos: [{ nombre: 'SKU', cantidad: 3, deposito_reserva: 'LOCAL' }],
     };
@@ -2491,6 +2498,7 @@ describe('PedidoService recalculo de importes', () => {
   it('restaura el stock confirmado si falla la generacion del comprobante', async () => {
     const pedido = {
       id: 892,
+      erp_camino: 'NG',
       external_id: 'pedido-webhook',
       estado: 'PENDIENTE',
       metodo_pago: 'online',
@@ -2530,6 +2538,7 @@ describe('PedidoService recalculo de importes', () => {
   it('no libera dos veces un pedido ya cancelado ante webhooks repetidos', async () => {
     const pedido = {
       id: 893,
+      erp_camino: 'NG',
       external_id: 'pedido-cancelado',
       estado: 'CANCELADO',
       metodo_pago: 'online',
@@ -2557,7 +2566,7 @@ describe('PedidoService recalculo de importes', () => {
 
   it.each(['REJECTED', 'CANCELLED', 'REFUNDED'])('guarda la causa de cancelacion de Nave %s', async (estado) => {
     createRepo.findOne.mockResolvedValueOnce({
-      id: 930, external_id: 'nave-cancelado', estado: 'PENDIENTE', metodo_pago: 'online',
+      id: 930, erp_camino: 'NG', external_id: 'nave-cancelado', estado: 'PENDIENTE', metodo_pago: 'online',
       productos: [{ nombre: 'ITEM-1', cantidad: 1, deposito_reserva: 'DEPOSITO' }],
     });
     jest.spyOn(service, 'obtenerTokenDeNave').mockResolvedValue('token');
@@ -2690,6 +2699,7 @@ describe('PedidoService recalculo de importes', () => {
   it('aprueba manualmente modificando solo la cabecera del pedido', async () => {
     const pedido = {
       id: 899,
+      erp_camino: 'NG',
       external_id: 'pedido-manual',
       estado: 'PENDIENTE',
       metodo_pago: 'transfer',
@@ -2719,6 +2729,7 @@ describe('PedidoService recalculo de importes', () => {
   it('no vuelve a modificar un pedido ya aprobado manualmente', async () => {
     const pedido = {
       id: 898,
+      erp_camino: 'NG',
       external_id: 'pedido-ya-manual',
       estado: 'APROBADO_MANUAL',
       aprobado: new Date('2026-09-01T12:00:00Z'),
@@ -2738,6 +2749,7 @@ describe('PedidoService recalculo de importes', () => {
   it('rechaza la aprobacion manual de un pedido con estado final', async () => {
     const pedido = {
       id: 897,
+      erp_camino: 'NG',
       external_id: 'pedido-aprobado-normal',
       estado: 'APROBADO',
     };
@@ -2756,6 +2768,7 @@ describe('PedidoService recalculo de importes', () => {
     const aprobado = new Date('2026-09-01T12:00:00Z');
     const pedido = {
       id: 896,
+      erp_camino: 'NG',
       external_id: 'pedido-cancelacion-manual',
       estado: 'APROBADO_MANUAL',
       aprobado,
@@ -2792,6 +2805,7 @@ describe('PedidoService recalculo de importes', () => {
   it('no vuelve a modificar un pedido ya cancelado manualmente', async () => {
     const pedido = {
       id: 895,
+      erp_camino: 'NG',
       external_id: 'pedido-ya-cancelado-manual',
       estado: 'CANCELADO_MANUAL',
     };
@@ -2812,6 +2826,7 @@ describe('PedidoService recalculo de importes', () => {
   it('no reclasifica como manual un pedido cancelado por el flujo normal', async () => {
     const pedido = {
       id: 894,
+      erp_camino: 'NG',
       external_id: 'pedido-cancelado-normal',
       estado: 'CANCELADO',
     };
@@ -2831,6 +2846,7 @@ describe('PedidoService recalculo de importes', () => {
   it('aprueba una transferencia sin modificar stock administrado por gestion', async () => {
     const pedido = {
       id: 900,
+      erp_camino: 'NG',
       external_id: 'pedido-transferencia',
       estado: 'PENDIENTE',
       metodo_pago: 'transfer',
@@ -2870,6 +2886,7 @@ describe('PedidoService recalculo de importes', () => {
   it('no toca stock si el cobro no pertenece al pedido', async () => {
     const pedido = {
       id: 901,
+      erp_camino: 'NG',
       external_id: 'pedido-cobro-invalido',
       estado: 'PENDIENTE',
       metodo_pago: 'transfer',
@@ -2892,6 +2909,7 @@ describe('PedidoService recalculo de importes', () => {
   it('no mueve stock si falla el guardado de la aprobacion de transferencia', async () => {
     const pedido = {
       id: 902,
+      erp_camino: 'NG',
       external_id: 'pedido-save-fallido',
       estado: 'PENDIENTE',
       metodo_pago: 'transfer',
@@ -2916,6 +2934,7 @@ describe('PedidoService recalculo de importes', () => {
   it('aprueba una transferencia historica sin tocar stock', async () => {
     const pedido = {
       id: 905,
+      erp_camino: 'NG',
       external_id: 'pedido-error-stock',
       estado: 'ERROR_STOCK',
       metodo_pago: 'transfer',
@@ -2941,9 +2960,26 @@ describe('PedidoService recalculo de importes', () => {
     expect(stockService.liberarStockLote).not.toHaveBeenCalled();
   });
 
+  it('no usa stock ni comprobantes de NG para cancelar un pedido marcado WG', async () => {
+    createRepo.findOne.mockResolvedValue({
+      erp_camino: 'WG',
+      external_id: 'pedido-wg',
+      estado: 'PENDIENTE',
+      productos: [{ nombre: 'ITEM-1', cantidad: 1 }],
+    });
+
+    await expect(service.cancelarPedidoPendiente('pedido-wg')).rejects.toThrow(
+      'Camino ERP no disponible',
+    );
+    expect(stockService.liberarStockLote).not.toHaveBeenCalled();
+    expect(vtaComprobanteService.eliminarComprobantePorPedido).not.toHaveBeenCalled();
+    expect(createRepo.save).not.toHaveBeenCalled();
+  });
+
   it('permite cancelar un pedido marcado con ERROR_STOCK', async () => {
     const pedido = {
       id: 906,
+      erp_camino: 'NG',
       external_id: 'pedido-error-stock-cancelable',
       estado: 'ERROR_STOCK',
       metodo_pago: 'online',
@@ -2966,7 +3002,7 @@ describe('PedidoService recalculo de importes', () => {
 
   it('guarda el motivo normalizado y lo escapa en el correo de cancelacion', async () => {
     const pedido = {
-      id: 920, external_id: 'motivo-personalizado', estado: 'PENDIENTE',
+      id: 920, erp_camino: 'NG', external_id: 'motivo-personalizado', estado: 'PENDIENTE',
       cliente_mail: 'cliente@test.com', cliente_nombre: 'Cliente', total: 100,
       productos: [{ nombre: 'ITEM-1', cantidad: 1, precio_unitario: 100, subtotal: 100 }],
     };
@@ -2979,16 +3015,16 @@ describe('PedidoService recalculo de importes', () => {
   });
 
   it.each(['', '   '])('usa el motivo predeterminado ante un texto vacio: %p', async (motivo) => {
-    createRepo.findOne.mockResolvedValueOnce({ external_id: 'cancelar', estado: 'PENDIENTE', productos: [] });
+    createRepo.findOne.mockResolvedValueOnce({ erp_camino: 'NG', external_id: 'cancelar', estado: 'PENDIENTE', productos: [] });
     const pedido = await service.cancelarPedidoPendiente('cancelar', motivo);
     expect(pedido.motivo_cancelacion).toBe('Pedido cancelado por administracion');
   });
 
   it('guarda causas personalizadas en cancelacion manual y rechazo de transferencia', async () => {
-    createRepo.findOne.mockResolvedValueOnce({ external_id: 'manual', estado: 'PENDIENTE' });
+    createRepo.findOne.mockResolvedValueOnce({ erp_camino: 'NG', external_id: 'manual', estado: 'PENDIENTE' });
     const manual = await service.cancelarManual('manual', '  Solicitud del cliente  ');
     expect(manual.pedido.motivo_cancelacion).toBe('Solicitud del cliente');
-    const transferencia = { external_id: 'transfer', estado: 'PENDIENTE', metodo_pago: 'transfer', productos: [] };
+    const transferencia = { erp_camino: 'NG', external_id: 'transfer', estado: 'PENDIENTE', metodo_pago: 'transfer', productos: [] };
     createRepo.findOne.mockResolvedValue(transferencia);
     const rechazo = await service.rechazarTransferencia('transfer', 'Transferencia no recibida');
     expect(rechazo.motivo_cancelacion).toBe('Transferencia no recibida');
@@ -2997,6 +3033,7 @@ describe('PedidoService recalculo de importes', () => {
   it('cancela sin borrar otro comprobante cuando el numero fue reutilizado', async () => {
     const pedido = {
       id: 908,
+      erp_camino: 'NG',
       external_id: 'pedido-numero-reutilizado',
       cliente_cuit: '30708834412',
       total: 19999,
@@ -3033,6 +3070,7 @@ describe('PedidoService recalculo de importes', () => {
   it('cancela una transferencia reponiendo existencia y quitando la reserva', async () => {
     const pedido = {
       id: 909,
+      erp_camino: 'NG',
       external_id: 'pedido-transfer-cancelable',
       estado: 'PENDIENTE',
       metodo_pago: 'transfer',
@@ -3056,6 +3094,7 @@ describe('PedidoService recalculo de importes', () => {
   it('envia a delivery un pedido shipping marcado con ERROR_STOCK', async () => {
     const pedido = {
       id: 907,
+      erp_camino: 'NG',
       external_id: 'pedido-error-stock-delivery',
       estado: 'ERROR_STOCK',
       delivery_method: 'shipping',
@@ -3091,6 +3130,7 @@ describe('PedidoService recalculo de importes', () => {
   it('envia al chat general un pedido de delivery config con ERROR_STOCK', async () => {
     const pedido = {
       id: 909,
+      erp_camino: 'NG',
       external_id: 'pedido-error-stock-delivery-general',
       estado: 'ERROR_STOCK',
       delivery_method: 'shipping',
@@ -3120,6 +3160,7 @@ describe('PedidoService recalculo de importes', () => {
 
   it('envia un pedido al chat configurado en delivery config', async () => {
     const pedido = {
+      erp_camino: 'NG',
       external_id: 'pedido-delivery-chat-propio',
       estado: 'ERROR_STOCK',
       delivery_method: 'shipping',
@@ -3144,6 +3185,7 @@ describe('PedidoService recalculo de importes', () => {
   it('no envia a delivery si el pedido no esta en ERROR_STOCK', async () => {
     const pedido = {
       id: 908,
+      erp_camino: 'NG',
       external_id: 'pedido-pendiente-delivery',
       estado: 'PENDIENTE',
       delivery_method: 'shipping',
@@ -3161,6 +3203,7 @@ describe('PedidoService recalculo de importes', () => {
   it('es idempotente cuando la transferencia ya esta aprobada', async () => {
     const pedido = {
       id: 903,
+      erp_camino: 'NG',
       external_id: 'pedido-ya-aprobado',
       estado: 'APROBADO',
       metodo_pago: 'transfer',
@@ -3189,6 +3232,7 @@ describe('PedidoService recalculo de importes', () => {
   it('rechaza una segunda aprobacion concurrente en la misma instancia', async () => {
     const pedido = {
       id: 904,
+      erp_camino: 'NG',
       external_id: 'pedido-concurrente',
       estado: 'PENDIENTE',
       metodo_pago: 'transfer',

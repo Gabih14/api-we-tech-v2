@@ -1,4 +1,4 @@
-import { AdaptadorERP } from '../erp/adaptador-erp';
+import { NgErpOperations } from '../erp/ng-erp-operations';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   CatalogoProducto,
@@ -12,7 +12,7 @@ import { SeoProductDto } from './seo-product.dto';
 
 @Injectable()
 export class SeoService {
-  constructor(@Inject(AdaptadorERP) private readonly erp: AdaptadorERP) {}
+  constructor(@Inject(NgErpOperations) private readonly erp: NgErpOperations) {}
 
   async getProducts(): Promise<SeoProductDto[]> {
     const catalogo = await this.erp.leerCatalogo();
