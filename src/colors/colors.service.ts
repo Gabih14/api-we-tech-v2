@@ -1,3 +1,4 @@
+import { exigirEscrituraErp } from '../erp/erp-write-policy';
 import {
   BadRequestException,
   Injectable,
@@ -68,6 +69,7 @@ export class ColorsService {
   ) {}
 
   async create(dto: CreateColorDto): Promise<ColorResponse> {
+    exigirEscrituraErp();
     const id = dto.id.trim().toUpperCase();
     const name = dto.name.trim();
     const hexes = this.normalizeHexes(dto.hex, dto.hexes, true);
@@ -205,6 +207,7 @@ export class ColorsService {
   }
 
   async update(idParam: string, dto: UpdateColorDto): Promise<ColorResponse> {
+    exigirEscrituraErp();
     const id = idParam.trim().toUpperCase();
     const color = await this.atributosRepository.findOne({
       where: { id, clase: 'Colores' },
@@ -341,6 +344,7 @@ export class ColorsService {
     itemId: string,
     dto: AssignColorDto,
   ): Promise<ColorAssignmentResponse> {
+    exigirEscrituraErp();
     const colorId = colorIdParam.trim().toUpperCase();
     await this.dataSource.transaction(async (manager) => {
       const item = await manager.findOne(StkItem, {
@@ -398,6 +402,7 @@ export class ColorsService {
   }
 
   async unassignFromItem(colorIdParam: string, itemId: string): Promise<void> {
+    exigirEscrituraErp();
     const colorId = colorIdParam.trim().toUpperCase();
     await this.ensureItemExists(itemId);
     await this.dataSource.getRepository(StkAtributoNodo).delete({

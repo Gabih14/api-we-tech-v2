@@ -15,6 +15,8 @@ export type EventoPagoWg = {
   referencia: string | null;
   operacion: string | null;
   importeCentavos: number | null;
+  moneda?: string | null;
+  importeOriginal?: string | null;
   tarjeta?: CobroWg['tarjeta'];
   fueraDeTermino?: boolean;
   identidadVerificada: boolean;
@@ -27,9 +29,12 @@ export type PayloadOutbox =
 @Entity('erp_outbox')
 export class ErpOutbox {
   @PrimaryGeneratedColumn() id: number;
-  @Column({ type: 'int' }) pedido_id: number;
+  @Column({ type: 'int', nullable: true }) pedido_id: number | null;
   @Column({ type: 'varchar', length: 64 }) external_id: string;
-  @Column({ type: 'varchar', length: 2 }) erp_camino: 'WG';
+  @Column({ type: 'varchar', length: 2, nullable: true }) erp_camino:
+    | 'NG'
+    | 'WG'
+    | null;
   @Column({ type: 'varchar', length: 5 }) tipo: PayloadOutbox['tipo'];
   @Column({ type: 'char', length: 64, unique: true }) clave: string;
   @Column({ type: 'char', length: 64, unique: true, nullable: true })

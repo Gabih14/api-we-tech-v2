@@ -1,5 +1,6 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { mantenimientoCompras } from '../erp-write-policy';
 import { Interval } from '@nestjs/schedule';
 import type { ResultadoPedidoERP } from '../contracts/pedido-erp';
 import { objetoWg, WgApiError } from '../wg/wg-api-error';
@@ -25,6 +26,7 @@ export class ErpOutboxWorker {
     const flag = (nombre: string, valor: string) =>
       String(this.config.get(nombre, valor)).trim().toLowerCase();
     return (
+      !mantenimientoCompras() &&
       flag('WG_DESPACHO_ACTIVO', 'false') === 'true' &&
       flag('WG_PAUSA', 'false') === 'false'
     );
@@ -94,6 +96,8 @@ export class ErpOutboxWorker {
       if (op.intentos > MAX_INTENTOS) return revisar('intentos_agotados');
       if (accion !== 'ENVIAR') {
         const remoto = await consultar();
+        if (remoto?.caminoViejo)
+          return revisar('historico_solo_consulta', remoto);
         if (op.payload.tipo === 'COBRO') {
           if (
             remoto &&
@@ -103,7 +107,7 @@ export class ErpOutboxWorker {
             // a nuestra operación. Dejar el evento a disposición del local.
             return {
               ...revisar('pedido_pagado_operacion_sin_correspondencia', remoto),
-              confirmarPedido: true,
+              confirmarPedido: false,
             };
           }
           if (remoto?.estado === 'cancelado' || hayRevision(remoto)) {
@@ -137,6 +141,7 @@ export class ErpOutboxWorker {
       if (!this.habilitado()) return pendiente();
       if (op.payload.tipo === 'ALTA') {
         const alta = await this.wg.enviarAlta(op.payload.cuerpo);
+        if (alta.caminoViejo) return revisar('historico_solo_consulta', alta);
         return alta.estado === 'reservado' ||
           alta.estado === 'facturado' ||
           alta.estado === 'entregado'
@@ -148,6 +153,7 @@ export class ErpOutboxWorker {
         op.external_id,
         op.payload.cuerpo,
       );
+      if (cobro.caminoViejo) return revisar('historico_solo_consulta', cobro);
       if (saldoConfirmado(cobro, op.payload.evento.importeCentavos))
         return completada(cobro, true);
       if (cobro.estado === 'cancelado' || hayRevision(cobro))
@@ -216,6 +222,7 @@ function saldoConfirmado(
   const factura = objetoWg(respuesta.factura);
   const cobro = objetoWg(respuesta.cobro);
   return (
+    !respuesta.caminoViejo &&
     importe !== null &&
     !hayRevision(respuesta) &&
     (respuesta.estado === 'facturado' || respuesta.estado === 'entregado') &&

@@ -16,6 +16,14 @@ Las notificaciones, cancelación y liberación WG y la sincronización general d
 pedidos corresponden a E1-2D. La guía de [corte y vuelta a NG](./erp-e1-2a.md)
 define los pedidos históricos, el cierre y los pagos fuera de término.
 
+Actualización D0 (09/12/2026): durante la noche del corte no se aceptan compras
+ni se acumulan pedidos diferidos. `WG_PAUSA` sólo controla este worker, no las
+escrituras NG. En esa fase la consulta histórica `caminoViejo` informada por WG
+todavía no estaba integrada. D1 incorpora su mapper, consulta sin mutación y
+protecciones de corte: [implementación y migración D1](erp-e1-2d1.md).
+El procedimiento y las comprobaciones
+aisladas están en [D0](erp-e1-2d-d0.md).
+
 ## Persistencia y recuperación
 
 - Alta, cabecera e ítems se guardan en una transacción de `back`. La bandeja
@@ -27,7 +35,15 @@ define los pedidos históricos, el cierre y los pagos fuera de término.
   del pago se hace única por medio. El cuerpo enviado por NAVE se construye
   sólo con el resultado de la verificación y requiere identidad, importe ARS
   y medio verificables. Un importe discrepante, operación ausente o pago
-  tardío se conserva en revisión. No se almacena el webhook crudo.
+  tardío se conserva en revisión para pedidos locales WG. No se almacena el
+  webhook crudo. No cubre pagos NG tardíos durante mantenimiento ni pagos sin
+  cabecera local: `registrarPago` exige pedido WG y el webhook rechaza un pedido
+  inexistente. D1 extiende esa recepción durante bloqueo para NG/sin pedido,
+  conservando esos eventos en REVISION mediante la misma outbox.
+  La corrección D1 compara identidad económica independientemente del cuerpo
+  HTTP: el reintento C de una REVISION no la rearma. Diferencias de importe,
+  moneda o identidad conservan variantes enlazadas para revisión. Sin referencia
+  ni operación se conservan observaciones separadas, no pagos deduplicados.
 - Un cobro local puede estar en la bandeja antes de que WG acepte el alta.
   Permanece detrás de ella y de las operaciones anteriores sin resolver del
   mismo pedido. Cada reclamo utiliza un UPDATE condicionado, un token
@@ -38,9 +54,10 @@ define los pedidos históricos, el cierre y los pagos fuera de término.
   antes de decidir si corresponde reenviar exactamente el mismo POST. En
   altas, una reserva remota por sí sola no prueba que el contenido coincida.
   En cobros, si la consulta devuelve factura, importe coincidente, saldo cero
-  y un cobro identificable, se puede confirmar el pedido local. La operación
-  queda en revisión cuando la consulta no identifica la operación concreta,
-  para permitir distinguir un cobro propio de uno registrado en el local.
+  y un cobro identificable, E1-2C permitía confirmar el pedido local. D1 exige
+  correspondencia: si la consulta no identifica la operación concreta, mantiene
+  tanto la operación en revisión como el pedido sin aprobar, para no atribuir
+  automáticamente un cobro registrado en el local a nuestro evento.
 - Con `404 pagoGuardado` se consulta la aplicación del pago sin volver a
   enviarlo. `sinPedidos` bloquea el despacho de esa operación. Un rechazo por
   pago tardío con `pagadoSinStock` queda en revisión para el local.
@@ -52,10 +69,15 @@ define los pedidos históricos, el cierre y los pagos fuera de término.
 
 ## Despliegue y rollback
 
-1. Verificar en una copia aislada la migración previa de `pedido.erp_camino`
-   y aplicar manualmente
-   [la migración nueva](../migrations/20261207_create_erp_outbox.sql) en
-   `BACK_DB_NAME`. La aplicación tiene `synchronize: false`.
+1. Antes de considerar una aplicación, verificar el esquema existente con
+   [el procedimiento de sólo lectura D0](erp-e1-2d-d0.md). `erp_camino` ya está
+   aplicado según Gabriel, quien también confirmó `total DECIMAL(10,2)` y
+   ausencia de outbox en `we_tech_back`; la versión desplegada sigue sin
+   verificar. Para instalar C+D1, usar el
+   [procedimiento manual con backup y verificaciones](despliegue-erp-e1-2c-d1.md):
+   C primero y ALTER nullable D1 después, sin reaplicar `erp_camino` ni modificar
+   `total`. Ambas migraciones se validaron en MySQL 8.0.43 descartable; no se
+   aplicaron en bases existentes. La aplicación tiene `synchronize: false`.
 2. Desplegar con `WG_API_ACTIVA=false` y `WG_DESPACHO_ACTIVO=false`. El
    segundo flag habilita sólo el worker de operaciones ya aceptadas como WG.
    Antes de habilitarlo, verificar que la URL, el token y el ambiente de WG

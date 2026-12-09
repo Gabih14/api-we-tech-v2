@@ -32,6 +32,9 @@ export function mapearPagoNaveWg(raw: any, externalId: string): EventoPagoWg {
     operacion,
     importeCentavos:
       monto?.currency === 'ARS' ? importeACentavos(monto.value) : null,
+    moneda: typeof monto?.currency === 'string' ? monto.currency : null,
+    importeOriginal: typeof monto?.value === 'string' || typeof monto?.value === 'number'
+      ? String(monto.value) : null,
     ...(tarjeta ? { tarjeta } : {}),
     identidadVerificada: pago?.external_payment_id === externalId,
   };

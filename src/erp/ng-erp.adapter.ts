@@ -1,3 +1,4 @@
+import { exigirEscrituraErp } from './erp-write-policy';
 import { Injectable } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
@@ -74,24 +75,28 @@ export class NgErpAdapter extends NgErpOperations {
   crearPedido(
     ...args: Parameters<StkExistenciaService['reservarStockLote']>
   ): ReturnType<StkExistenciaService['reservarStockLote']> {
+    exigirEscrituraErp();
     return this.stock.reservarStockLote(...args);
   }
 
   liberar(
     ...args: Parameters<StkExistenciaService['liberarStockLote']>
   ): ReturnType<StkExistenciaService['liberarStockLote']> {
+    exigirEscrituraErp();
     return this.stock.liberarStockLote(...args);
   }
 
   confirmarStockLote(
     ...args: Parameters<StkExistenciaService['confirmarStockLote']>
   ): ReturnType<StkExistenciaService['confirmarStockLote']> {
+    exigirEscrituraErp();
     return this.stock.confirmarStockLote(...args);
   }
 
   restaurarStockConfirmadoLote(
     ...args: Parameters<StkExistenciaService['restaurarStockConfirmadoLote']>
   ): ReturnType<StkExistenciaService['restaurarStockConfirmadoLote']> {
+    exigirEscrituraErp();
     return this.stock.restaurarStockConfirmadoLote(...args);
   }
 
@@ -104,6 +109,7 @@ export class NgErpAdapter extends NgErpOperations {
   reconciliarReservasHuerfanas(
     ...args: Parameters<StkExistenciaService['reconciliarReservasHuerfanas']>
   ): ReturnType<StkExistenciaService['reconciliarReservasHuerfanas']> {
+    exigirEscrituraErp();
     return this.stock.reconciliarReservasHuerfanas(...args);
   }
 
@@ -116,6 +122,7 @@ export class NgErpAdapter extends NgErpOperations {
   restaurarComprometidosSinPedido(
     ...args: Parameters<StkExistenciaService['restaurarComprometidosSinPedido']>
   ): ReturnType<StkExistenciaService['restaurarComprometidosSinPedido']> {
+    exigirEscrituraErp();
     return this.stock.restaurarComprometidosSinPedido(...args);
   }
 
@@ -134,18 +141,21 @@ export class NgErpAdapter extends NgErpOperations {
   crearComprobante(
     ...args: Parameters<VtaComprobanteService['crearDesdePedido']>
   ): ReturnType<VtaComprobanteService['crearDesdePedido']> {
+    exigirEscrituraErp();
     return this.comprobantes.crearDesdePedido(...args);
   }
 
   cancelar(
     ...args: Parameters<VtaComprobanteService['eliminarComprobantePorPedido']>
   ): ReturnType<VtaComprobanteService['eliminarComprobantePorPedido']> {
+    exigirEscrituraErp();
     return this.comprobantes.eliminarComprobantePorPedido(...args);
   }
 
   registrarCobro(
     ...args: Parameters<CobrosService['cobrarFactura']>
   ): ReturnType<CobrosService['cobrarFactura']> {
+    exigirEscrituraErp();
     return this.cobros.cobrarFactura(...args);
   }
 
@@ -170,6 +180,7 @@ export class NgErpAdapter extends NgErpOperations {
   actualizarContactoCheckout(
     ...args: Parameters<VtaClienteService['actualizarContactoCheckout']>
   ): ReturnType<VtaClienteService['actualizarContactoCheckout']> {
+    exigirEscrituraErp();
     return this.clientes.actualizarContactoCheckout(...args);
   }
 

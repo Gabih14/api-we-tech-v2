@@ -135,7 +135,7 @@ describe('PedidoService recalculo de importes', () => {
   };
 
   let service: PedidoService;
-  const wgOutbox = { registrarPago: jest.fn() };
+  const wgOutbox = { registrarPago: jest.fn(), registrarPagoEnRevision: jest.fn() };
   let warnSpy: jest.SpyInstance;
 
   const dtoBase = (
@@ -2475,7 +2475,7 @@ describe('PedidoService recalculo de importes', () => {
         })).resolves.toMatchObject({ estado: 'PENDIENTE' });
         expect(wgOutbox.registrarPago).toHaveBeenCalledWith(pedido.id, {
           medio: 'NAVE', referencia: 'pago-789', operacion: 'op-789',
-          importeCentavos: 10001, tarjeta, identidadVerificada: true,
+          importeCentavos: 10001, moneda: 'ARS', importeOriginal: '100.01', tarjeta, identidadVerificada: true,
         });
         expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
         expect(vtaComprobanteService.crearDesdePedido).not.toHaveBeenCalled();
@@ -3305,4 +3305,80 @@ describe('PedidoService recalculo de importes', () => {
     expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
     expect(stockService.liberarStockLote).not.toHaveBeenCalled();
   });
+  describe('D1 corte y pagos tard?os', () => {
+    const originalEnv = { ...process.env };
+    afterEach(() => { process.env = { ...originalEnv }; jest.restoreAllMocks(); });
+    it('mantenimiento rechaza la compra antes de contacto, reserva o persistencia', async () => {
+      process.env.TIENDA_MANTENIMIENTO = 'true';
+      await expect(service.crear(dtoBase())).rejects.toMatchObject({ response: { code: 'ERR_TIENDA_MANTENIMIENTO' } });
+      expect(stockService.reservarStockLote).not.toHaveBeenCalled();
+      expect(createRepo.save).not.toHaveBeenCalled();
+      expect(vtaClienteService.actualizarContactoCheckout).not.toHaveBeenCalled();
+    });
+    it.each([null, { id: 1, external_id: 'test-tarde', erp_camino: 'NG', estado: 'CANCELADO', metodo_pago: 'online' }])('conserva pago verificado sin operar ERP con pedido %j', async (pedido) => {
+      process.env.ERP_SOLO_LECTURA = 'true';
+      createRepo.findOne.mockResolvedValueOnce(pedido);
+      jest.spyOn(service, 'obtenerTokenDeNave').mockResolvedValue('token-falso');
+      jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ payment: {
+          id: 'pago-test', external_payment_id: 'test-tarde', status: { name: 'APPROVED' },
+          amount: { currency: 'ARS', value: '100.01' }, payment_method: { type: 'card_payment', card_type: 'DEBIT' },
+        } }),
+      } as Response);
+      await service.procesarNotificacionDeNave({ external_payment_id: 'test-tarde', payment_check_url: 'https://api.ranty.io/payment' });
+      expect(wgOutbox.registrarPagoEnRevision).toHaveBeenCalledWith('test-tarde', expect.objectContaining({ referencia: 'pago-test', importeCentavos: 10001, identidadVerificada: true }));
+      expect(wgOutbox.registrarPago).not.toHaveBeenCalled();
+      expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
+      expect(vtaComprobanteService.crearDesdePedido).not.toHaveBeenCalled();
+      expect(cobrosService.cobrarFactura).not.toHaveBeenCalled();
+      expect(createRepo.save).not.toHaveBeenCalled();
+    });
+    it('no reconoce pago confirmado cuando falla verificaci?n HTTP', async () => {
+      process.env.ERP_SOLO_LECTURA = 'true';
+      createRepo.findOne.mockResolvedValueOnce(null);
+      jest.spyOn(service, 'obtenerTokenDeNave').mockResolvedValue('token-falso');
+      jest.spyOn(global, 'fetch').mockResolvedValue({ ok: false } as Response);
+      await expect(service.procesarNotificacionDeNave({ external_payment_id: 'test-tarde', payment_check_url: 'https://api.ranty.io/payment' })).rejects.toThrow();
+      expect(wgOutbox.registrarPagoEnRevision).not.toHaveBeenCalled();
+    });
+
+    it.each([{}, { payment: null }, { payment: {} }, { payment: { status: { name: 'UNKNOWN' } } }, { error: 'provider failure' }, { payment: { status: { name: 'APPROVED' }, error: 'provider failure' } }])('no ACK con JSON invalido %j', async raw => {
+      process.env.ERP_SOLO_LECTURA = 'true'; createRepo.findOne.mockResolvedValueOnce(null);
+      jest.spyOn(service, 'obtenerTokenDeNave').mockResolvedValue('token-falso');
+      jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, headers: new Headers({ 'content-type': 'application/json' }), json: async () => raw } as Response);
+      await expect(service.procesarNotificacionDeNave({ external_payment_id: 'test-tarde', payment_check_url: 'https://api.ranty.io/payment' })).rejects.toMatchObject({ status: 502 });
+      expect(wgOutbox.registrarPagoEnRevision).not.toHaveBeenCalled();
+    });
+    it.each(['red', 'json'])('no ACK ante error de %s ni expone el error original', async tipo => {
+      process.env.ERP_SOLO_LECTURA = 'true'; createRepo.findOne.mockResolvedValueOnce(null);
+      jest.spyOn(service, 'obtenerTokenDeNave').mockResolvedValue('token-falso');
+      const fallo = new Error('detalle-privado-proveedor');
+      const fetchMock = jest.spyOn(global, 'fetch');
+      if (tipo === 'red') fetchMock.mockRejectedValue(fallo);
+      else fetchMock.mockResolvedValue(new Response('{', { headers: { 'content-type': 'application/json' } }));
+      await expect(service.procesarNotificacionDeNave({ external_payment_id: 'test-tarde', payment_check_url: 'https://api.ranty.io/payment' })).rejects.toMatchObject({ status: 502, response: { code: 'ERR_NAVE_PAYMENT_CHECK_UNAVAILABLE' } });
+      expect(wgOutbox.registrarPagoEnRevision).not.toHaveBeenCalled();
+    });
+    it.each(['PENDING', 'REJECTED', 'CANCELLED', 'REFUNDED'])('distingue %s sin acreditar ni guardar un pago aprobado', async name => {
+      process.env.ERP_SOLO_LECTURA = 'true'; createRepo.findOne.mockResolvedValueOnce(null);
+      jest.spyOn(service, 'obtenerTokenDeNave').mockResolvedValue('token-falso');
+      jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true, headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ payment: { status: { name } } }) } as Response);
+      await expect(service.procesarNotificacionDeNave({ external_payment_id: 'test-tarde', payment_check_url: 'https://api.ranty.io/payment' })).resolves.toMatchObject({ estadoPago: name });
+      expect(wgOutbox.registrarPagoEnRevision).not.toHaveBeenCalled(); expect(createRepo.save).not.toHaveBeenCalled();
+    });
+    it('no acusa recepci?n si falla la persistencia del pago', async () => {
+      process.env.ERP_SOLO_LECTURA = 'true';
+      createRepo.findOne.mockResolvedValueOnce(null);
+      jest.spyOn(service, 'obtenerTokenDeNave').mockResolvedValue('token-falso');
+      jest.spyOn(global, 'fetch').mockResolvedValue({ ok: true,
+        headers: new Headers({ 'content-type': 'application/json' }), json: async () => ({ payment: {
+          id: 'pago-test', external_payment_id: 'test-tarde', status: { name: 'APPROVED' },
+        } }),
+      } as Response);
+      wgOutbox.registrarPagoEnRevision.mockRejectedValueOnce(new Error('back no disponible'));
+      await expect(service.procesarNotificacionDeNave({ external_payment_id: 'test-tarde', payment_check_url: 'https://api.ranty.io/payment' })).rejects.toThrow('back no disponible');
+      expect(createRepo.save).not.toHaveBeenCalled();
+    });
+  });
+
 });

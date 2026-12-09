@@ -24,11 +24,16 @@ export class WgErpAdapter extends AdaptadorERP implements OperacionesPedidoERP {
   }
 
   async enviarAlta(cuerpo: AltaPedidoWg): Promise<ResultadoPedidoERP> {
+    await this.exigirPedidoNoHistorico(cuerpo.externalId, true);
     const respuesta = await this.client.crearPedido(cuerpo);
     return this.mapearPedido(respuesta, cuerpo.externalId, true);
   }
 
-  async registrarCobro(externalId: string, cuerpo: CobroWg): Promise<ResultadoPedidoERP> {
+  async registrarCobro(
+    externalId: string,
+    cuerpo: CobroWg,
+  ): Promise<ResultadoPedidoERP> {
+    await this.exigirPedidoNoHistorico(externalId, false);
     const respuesta = await this.client.registrarCobro(externalId, cuerpo);
     return this.mapearPedido(respuesta, externalId, true);
   }
@@ -36,6 +41,28 @@ export class WgErpAdapter extends AdaptadorERP implements OperacionesPedidoERP {
   async consultarPedido(externalId: string): Promise<ResultadoPedidoERP> {
     const respuesta = await this.client.consultarPedido(externalId);
     return this.mapearPedido(respuesta, externalId, false);
+  }
+
+  private async exigirPedidoNoHistorico(
+    externalId: string,
+    altaNueva: boolean,
+  ) {
+    try {
+      const pedido = await this.consultarPedido(externalId);
+      if (pedido.caminoViejo)
+        throw new WgApiError('definitivo', 'pedido histórico de solo consulta');
+    } catch (error) {
+      // Sólo un ALTA explícita, ya validada localmente, admite ausencia remota.
+      // La consulta de un histórico nunca llama a esta entrada de escritura.
+      if (
+        altaNueva &&
+        error instanceof WgApiError &&
+        error.status === 404 &&
+        error.motivo === 'recurso inexistente'
+      )
+        return;
+      throw error;
+    }
   }
 
   async leerItemCheckout(id: string): Promise<ItemCheckoutERP | null> {
@@ -104,9 +131,12 @@ export class WgErpAdapter extends AdaptadorERP implements OperacionesPedidoERP {
       !referencia ||
       referencia.externalId !== externalId ||
       referencia.origen !== 'tienda' ||
-      typeof referencia.id !== 'number' ||
-      !Number.isSafeInteger(referencia.id) ||
-      referencia.id < 1
+      (body.caminoViejo !== undefined &&
+        typeof body.caminoViejo !== 'boolean') ||
+      (body.caminoViejo !== true &&
+        (typeof referencia.id !== 'number' ||
+          !Number.isSafeInteger(referencia.id) ||
+          referencia.id < 1))
     ) {
       throw new WgApiError(
         escritura ? 'ambiguo' : 'recuperable',
@@ -115,7 +145,10 @@ export class WgErpAdapter extends AdaptadorERP implements OperacionesPedidoERP {
       );
     }
     return {
-      id: referencia.id,
+      ...(typeof referencia.id === 'number' ? { id: referencia.id } : {}),
+      ...(typeof body.caminoViejo === 'boolean'
+        ? { caminoViejo: body.caminoViejo }
+        : {}),
       externalId,
       estado,
       presupuesto: body.presupuesto,

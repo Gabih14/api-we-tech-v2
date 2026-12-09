@@ -1,7 +1,7 @@
 import { ConflictException, Injectable } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { createHash, randomUUID } from 'node:crypto';
-import { DataSource, EntityManager } from 'typeorm';
+import { DataSource, EntityManager, In } from 'typeorm';
 import type {
   PedidoParaERP,
   ResultadoPedidoERP,
@@ -10,6 +10,11 @@ import { Pedido } from '../../pedido/entities/pedido.entity';
 import { mapearAltaPedidoWg, validarExternalIdWg } from '../wg/wg-order.mapper';
 import { importeACentavos, type CobroWg } from '../wg/wg-payment';
 import { objetoWg } from '../wg/wg-api-error';
+import {
+  escriturasErpBloqueadas,
+  mantenimientoCompras,
+} from '../erp-write-policy';
+import { identidadEconomica, normalizarEventoPago } from './pago-identidad';
 import {
   ErpOutbox,
   type AccionOutbox,
@@ -38,6 +43,117 @@ export interface ResultadoOutbox {
 @Injectable()
 export class ErpOutboxService {
   constructor(@InjectDataSource('back') private readonly back: DataSource) {}
+
+  /** Sólo evidencia verificada por el proveedor/origen. Nunca confirma ni despacha. */
+  async registrarPagoEnRevision(externalId: string, evento: EventoPagoWg) {
+    validarExternalIdWg(externalId);
+    evento = normalizarEventoPago(evento);
+    const estable = Boolean(evento.operacion || evento.referencia);
+    const clave = evento.operacion
+      ? hash('WG', 'COBRO', evento.operacion)
+      : estable
+        ? hash('REVISION', evento.medio, evento.referencia, externalId)
+        : hash('OBSERVACION_SIN_IDENTIDAD', randomUUID());
+    const clavePago = evento.referencia
+      ? hash(evento.medio, evento.referencia)
+      : null;
+    const guardar = async (manager: EntityManager) => {
+      const anterior = estable
+        ? await this.buscarPago(manager, externalId, clave, clavePago, evento)
+        : null;
+      if (anterior) return anterior;
+      return this.insertarRevision(
+        manager,
+        externalId,
+        clave,
+        { tipo: 'COBRO', cuerpo: null, evento },
+        clavePago,
+        estable
+          ? 'pago_requiere_revision_en_corte'
+          : 'observacion_sin_identidad_de_pago',
+      );
+    };
+    return this.back.transaction(guardar).catch(async (error) => {
+      if (!esDuplicado(error)) throw error;
+      return this.back.transaction(guardar);
+    });
+  }
+
+  private async buscarPago(
+    manager: EntityManager,
+    externalId: string,
+    clave: string,
+    clavePago: string | null,
+    evento: EventoPagoWg,
+  ): Promise<ErpOutbox | null> {
+    const where = clavePago
+      ? [{ clave }, { clave_pago: clavePago }]
+      : [{ clave }];
+    const anterior = await manager.findOne(ErpOutbox, { where });
+    if (!anterior) return null;
+    if (
+      anterior.external_id === externalId &&
+      anterior.payload.tipo === 'COBRO' &&
+      hash(identidadEconomica(anterior.payload.evento)) ===
+        hash(identidadEconomica(evento))
+    )
+      return anterior;
+    const conflicto = hash(
+      'REVISION_CONFLICTO',
+      anterior.clave,
+      externalId,
+      identidadEconomica(evento),
+    );
+    const existente = await manager.findOneBy(ErpOutbox, { clave: conflicto });
+    if (existente) return existente;
+    // No rearmar una revision ni reemplazar el evento original. Si ya hay HTTP
+    // en vuelo no se puede deshacer: conservar ambas evidencias para el local.
+    await manager.update(
+      ErpOutbox,
+      { id: anterior.id, estado: In(['PENDIENTE', 'BLOQUEADA']) },
+      { estado: 'REVISION', ultimo_motivo: 'pago_con_evidencia_conflictiva' },
+    );
+    return this.insertarRevision(
+      manager,
+      externalId,
+      conflicto,
+      { tipo: 'COBRO', cuerpo: null, evento },
+      null,
+      'pago_con_evidencia_conflictiva',
+      anterior.id,
+    );
+  }
+
+  private async insertarRevision(
+    manager: EntityManager,
+    externalId: string,
+    clave: string,
+    payload: PayloadOutbox,
+    clavePago: string | null,
+    motivo: string,
+    dependeDe?: number,
+  ) {
+    const pedido = await manager.findOneBy(Pedido, { external_id: externalId });
+    return manager.save(
+      ErpOutbox,
+      manager.create(ErpOutbox, {
+        pedido_id: pedido?.id ?? null,
+        external_id: externalId,
+        erp_camino: pedido?.erp_camino ?? null,
+        tipo: 'COBRO',
+        clave,
+        clave_pago: clavePago,
+        hash_payload: hash(payload),
+        payload,
+        depende_de: dependeDe ?? null,
+        estado: 'REVISION',
+        accion: 'ENVIAR',
+        proximo_intento: new Date(0),
+        creado: new Date(),
+        ultimo_motivo: motivo,
+      }),
+    );
+  }
 
   /** Entrada interna para pedidos previamente validados por la tienda. */
   async crearPedido(datos: PedidoParaERP): Promise<Pedido> {
@@ -103,24 +219,38 @@ export class ErpOutboxService {
       });
   }
 
-  registrarTransferencia(
+  async registrarTransferencia(
     pedidoId: number,
     pago: Pick<
       EventoPagoWg,
       'referencia' | 'operacion' | 'importeCentavos' | 'fueraDeTermino'
     >,
   ) {
-    return this.registrarPago(pedidoId, {
+    const pedido = await this.back.manager.findOneBy(Pedido, { id: pedidoId });
+    if (!pedido)
+      throw new ConflictException(
+        'Pedido requerido para conciliar transferencia',
+      );
+    const evento: EventoPagoWg = {
       ...pago,
       medio: 'TRANSFERENCIA',
+      moneda: 'ARS',
       identidadVerificada: true,
-    });
+    };
+    if (
+      mantenimientoCompras() ||
+      (pedido.erp_camino === 'NG' && escriturasErpBloqueadas())
+    ) {
+      return this.registrarPagoEnRevision(pedido.external_id, evento);
+    }
+    return this.registrarPago(pedidoId, evento);
   }
 
   async registrarPago(
     pedidoId: number,
     evento: EventoPagoWg,
   ): Promise<ErpOutbox> {
+    evento = normalizarEventoPago(evento);
     const { medio, referencia, operacion, importeCentavos, tarjeta } = evento;
     const clavePago = referencia ? hash(medio, referencia) : null;
     const clave = operacion
@@ -133,6 +263,7 @@ export class ErpOutboxService {
       operacion &&
       operacion.length <= 64 &&
       importeValido &&
+      (evento.moneda === undefined || evento.moneda === 'ARS') &&
       (medio !== 'NAVE' || tarjeta)
         ? {
             medio,
@@ -149,22 +280,14 @@ export class ErpOutboxService {
         referencia,
         operacion,
         importeCentavos,
+        ...(evento.moneda !== undefined ? { moneda: evento.moneda } : {}),
+        ...(evento.importeOriginal !== undefined
+          ? { importeOriginal: evento.importeOriginal }
+          : {}),
         ...(tarjeta ? { tarjeta } : {}),
         ...(evento.fueraDeTermino ? { fueraDeTermino: true } : {}),
         identidadVerificada: evento.identidadVerificada,
       },
-    };
-    const buscar = async (manager: EntityManager) => {
-      const where = clavePago
-        ? [{ clave }, { clave_pago: clavePago }]
-        : [{ clave }];
-      const anterior = await manager.findOne(ErpOutbox, { where });
-      if (anterior) {
-        this.validarHuella(anterior, payload);
-        if (anterior.pedido_id !== pedidoId)
-          throw new ConflictException('Pago asociado a otro pedido');
-      }
-      return anterior;
     };
     return this.back
       .transaction(async (manager) => {
@@ -175,7 +298,23 @@ export class ErpOutboxService {
         if (!pedido || pedido.erp_camino !== 'WG')
           throw new ConflictException('Pedido WG requerido');
         validarExternalIdWg(pedido.external_id);
-        const anterior = await buscar(manager);
+        if (!operacion && !referencia) {
+          return this.insertarRevision(
+            manager,
+            pedido.external_id,
+            hash('OBSERVACION_SIN_IDENTIDAD', randomUUID()),
+            { tipo: 'COBRO', cuerpo: null, evento },
+            null,
+            'observacion_sin_identidad_de_pago',
+          );
+        }
+        const anterior = await this.buscarPago(
+          manager,
+          pedido.external_id,
+          clave,
+          clavePago,
+          evento,
+        );
         if (anterior) return anterior;
         const alta = await manager.findOneBy(ErpOutbox, {
           pedido_id: pedidoId,
@@ -210,7 +349,18 @@ export class ErpOutboxService {
       })
       .catch(async (error) => {
         if (!esDuplicado(error)) throw error;
-        const anterior = await buscar(this.back.manager);
+        const pedido = await this.back.manager.findOneByOrFail(Pedido, {
+          id: pedidoId,
+        });
+        const anterior = await this.back.transaction((manager) =>
+          this.buscarPago(
+            manager,
+            pedido.external_id,
+            clave,
+            clavePago,
+            evento,
+          ),
+        );
         if (!anterior) throw error;
         return anterior;
       });
@@ -258,6 +408,8 @@ export class ErpOutboxService {
     payload: PayloadOutbox,
   ) {
     this.validarHuella(anterior, payload);
+    if (anterior.pedido_id === null)
+      throw new ConflictException('Alta sin pedido local');
     return manager.findOneByOrFail(Pedido, {
       id: anterior.pedido_id,
       erp_camino: 'WG',
@@ -334,6 +486,7 @@ export class ErpOutboxService {
   }
 
   async pedidoSiguePendiente(op: ErpOutbox): Promise<boolean> {
+    if (op.pedido_id === null) return false;
     return this.back.getRepository(Pedido).existsBy({
       id: op.pedido_id,
       external_id: op.external_id,
@@ -343,6 +496,14 @@ export class ErpOutboxService {
   }
 
   async finalizar(op: ErpOutbox, resultado: ResultadoOutbox): Promise<void> {
+    if (resultado.respuesta?.caminoViejo) {
+      resultado = {
+        ...resultado,
+        estado: 'REVISION',
+        confirmarPedido: false,
+        motivo: 'historico_solo_consulta',
+      };
+    }
     await this.back.transaction(async (manager) => {
       const actualizacion = await manager
         .getRepository(ErpOutbox)
@@ -380,10 +541,17 @@ export class ErpOutboxService {
       if (
         !actualizacion.affected ||
         op.tipo !== 'COBRO' ||
+        op.pedido_id === null ||
         !resultado.confirmarPedido
       )
         return;
       const factura = objetoWg(resultado.respuesta?.factura)!;
+      const conflicto = await manager.findOneBy(ErpOutbox, {
+        depende_de: op.id,
+        estado: 'REVISION',
+        ultimo_motivo: 'pago_con_evidencia_conflictiva',
+      });
+      if (conflicto) return;
       const tipo = factura.tipo;
       const numero = factura.comprobante;
       await manager.update(
