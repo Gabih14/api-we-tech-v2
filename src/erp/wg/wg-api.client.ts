@@ -8,6 +8,7 @@ import { createSecureContext } from 'node:tls';
 import type { AltaPedidoWg } from './wg-contracts';
 import { clasificarErrorWg, WgApiError } from './wg-api-error';
 import { validarExternalIdWg } from './wg-order.mapper';
+import type { CobroWg } from './wg-payment';
 
 const TOKEN_HEADER = 'X-Wetech-Service-Token';
 const TLS_ERRORS = new Set([
@@ -54,6 +55,11 @@ export class WgApiClient {
 
   crearPedido(cuerpo: AltaPedidoWg) {
     return this.solicitar('POST', 'pedidos', cuerpo);
+  }
+
+  registrarCobro(externalId: string, cuerpo: CobroWg) {
+    validarExternalIdWg(externalId);
+    return this.solicitar('POST', `pedidos/tienda/${encodeURIComponent(externalId)}/cobro`, cuerpo);
   }
 
   consultarPedido(externalId: string) {
@@ -126,7 +132,7 @@ export class WgApiClient {
   private async solicitar(
     method: 'GET' | 'POST',
     url: string,
-    data?: AltaPedidoWg,
+    data?: AltaPedidoWg | CobroWg,
   ): Promise<unknown> {
     const { http, token, timeoutMs } = this.conectar();
     const escritura = method === 'POST';

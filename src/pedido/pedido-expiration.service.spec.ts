@@ -155,6 +155,7 @@ describe('PedidoExpirationService', () => {
   });
 
   it('cancela un pedido online expirado usando el flujo completo', async () => {
+    jest.useFakeTimers().setSystemTime(new Date('2026-10-28T16:00:00Z'));
     const pedido = {
       erp_camino: 'NG',
       external_id: 'pedido-online-expirado',

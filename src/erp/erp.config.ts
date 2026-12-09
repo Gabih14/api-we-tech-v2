@@ -1,5 +1,9 @@
 // E1-2B adds WG as an internal adapter. Checkout routing stays on NG.
 export function validateErpConfig(config: Record<string, unknown>) {
+  for (const nombre of ['TIENDA_MANTENIMIENTO', 'ERP_SOLO_LECTURA']) {
+    const valor = String(config[nombre] ?? 'false').trim().toLowerCase();
+    if (!['true', 'false'].includes(valor)) throw new Error(`${nombre} debe ser true o false`);
+  }
   const value = String(config.WG_API_ACTIVA ?? 'false')
     .trim()
     .toLowerCase();

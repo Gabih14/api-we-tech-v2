@@ -1,4 +1,5 @@
 import { ErpResolver } from '../erp/erp-resolver.service';
+import { escriturasErpBloqueadas } from '../erp/erp-write-policy';
 import { Injectable, Logger } from '@nestjs/common';
 import { Cron } from '@nestjs/schedule';
 import { InjectRepository } from '@nestjs/typeorm';
@@ -31,6 +32,7 @@ export class PedidoExpirationService {
   ) {}
 
   async run(ttlMin = Number(process.env.PEDIDO_TTL_MIN || 30)) {
+    if (escriturasErpBloqueadas()) return { expirados: 0, total: 0, fallos: 0 };
     const ttlTransferMin = Number(process.env.PEDIDO_TRANSFER_TTL_MIN || 2880); // 48 horas por defecto
 
     // Buscar pedidos PENDIENTES y filtrar expiracion segun minutos habiles.
@@ -144,6 +146,7 @@ export class PedidoExpirationService {
 
   @Cron(process.env.PEDIDO_TRANSFER_APPROVAL_CRON || '*/5 * * * *')
   async scheduledTransferApproval() {
+    if (escriturasErpBloqueadas()) return;
     if (!this.isTransferApprovalEnabled()) {
       if (!this.transferApprovalPauseLogged) {
         this.logger.warn(
@@ -203,6 +206,7 @@ export class PedidoExpirationService {
 
   @Cron(process.env.STOCK_RESERVA_RECONCILIATION_CRON || '*/15 * * * *')
   async scheduledStockReconciliation() {
+    if (escriturasErpBloqueadas()) return;
     const enabled =
       process.env.STOCK_RESERVA_RECONCILIATION_ENABLED?.trim().toLowerCase();
     if (['false', '0', 'no', 'off'].includes(enabled ?? '')) return;

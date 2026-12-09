@@ -11,6 +11,7 @@ import { rootCertificates } from 'node:tls';
 import type { PedidoParaERP } from '../contracts/pedido-erp';
 import { WgApiClient } from './wg-api.client';
 import { WgErpAdapter } from './wg-erp.adapter';
+import { WgApiError } from './wg-api-error';
 
 const token = 'credencial-wg-de-prueba';
 const externalId = 'test-http-01';
@@ -75,6 +76,13 @@ describe('Contrato WG sobre HTTP simulado', () => {
     );
   }
 
+  function altaAdapter(config: Record<string, string> = {}) {
+    const wg = adapter(config);
+    // Estos casos ejercitan el POST; el preflight histórico se prueba por separado.
+    jest.spyOn(wg, 'consultarPedido').mockRejectedValue(new WgApiError('definitivo', 'recurso inexistente', 404));
+    return wg;
+  }
+
   it('envía el token de servicio, un alta reservada y consulta el mismo externalId', async () => {
     const body = jest.fn();
     responder = (req, res) => {
@@ -118,6 +126,7 @@ describe('Contrato WG sobre HTTP simulado', () => {
       }),
     );
     expect(requests.map(({ method, url }) => [method, url])).toEqual([
+      ['GET', `/api/servicio/pedidos/tienda/${externalId}`],
       ['POST', '/api/servicio/pedidos'],
       ['GET', `/api/servicio/pedidos/tienda/${externalId}`],
     ]);
@@ -177,7 +186,7 @@ describe('Contrato WG sobre HTTP simulado', () => {
         res.setHeader('Retry-After', '5');
         json(res, status, payload);
       };
-      await expect(adapter().crearPedido(pedido)).rejects.toMatchObject({
+      await expect(altaAdapter().crearPedido(pedido)).rejects.toMatchObject({
         status,
         clase,
         detalle: payload,
@@ -196,7 +205,7 @@ describe('Contrato WG sobre HTTP simulado', () => {
           'X-Wetech-Service-Token': 'otro-token',
         },
       });
-    await expect(adapter().crearPedido(pedido)).rejects.toMatchObject({
+    await expect(altaAdapter().crearPedido(pedido)).rejects.toMatchObject({
       detalle: {
         error: 'Error de campo: [redactado]',
         detalle: {
@@ -219,11 +228,11 @@ describe('Contrato WG sobre HTTP simulado', () => {
   it('distingue timeout y respuestas inválidas de una negativa definitiva de WG', async () => {
     responder = () => {};
     await expect(
-      adapter({ WG_API_TIMEOUT_MS: '120' }).crearPedido(pedido),
+      altaAdapter({ WG_API_TIMEOUT_MS: '120' }).crearPedido(pedido),
     ).rejects.toMatchObject({ clase: 'ambiguo' });
     responder = (_req, res) =>
       json(res, 200, { pedido: { id: 57 }, estado: 'reservado' });
-    await expect(adapter().crearPedido(pedido)).rejects.toMatchObject({
+    await expect(altaAdapter().crearPedido(pedido)).rejects.toMatchObject({
       clase: 'ambiguo',
       status: 200,
     });

@@ -1,5 +1,9 @@
+import { exigirComprasHabilitadas, exigirEscrituraErp, escriturasErpBloqueadas } from '../erp/erp-write-policy';
 import type { NgErpOperations } from '../erp/ng-erp-operations';
 import { ErpResolver } from '../erp/erp-resolver.service';
+import { ErpOutboxService } from '../erp/outbox/erp-outbox.service';
+import { mapearPagoNaveWg } from './nave-payment-wg.mapper';
+import { estadoVerificadoNave } from './nave-payment-verification';
 // src/pedido/pedido.service.ts
 import {
   Injectable,
@@ -116,12 +120,14 @@ export class PedidoService {
     private readonly cuponService: CuponService,
 
     private readonly deliveryConfigService: DeliveryConfigService,
+    private readonly wgOutbox: ErpOutboxService,
   ) {}
 
   // 🧾 Crear pedido e intención de pago
   async crear(
     dto: CreatePedidoDto,
   ): Promise<{ pedido: Pedido; naveUrl: string }> {
+    exigirComprasHabilitadas();
     if (!dto.productos || dto.productos.length === 0) {
       throw new HttpException(
         {
@@ -699,6 +705,7 @@ export class PedidoService {
       >;
     },
   ): Promise<string> {
+    exigirComprasHabilitadas();
     const token = await this.obtenerTokenDeNave();
 
     const pos_id = this.configService.get<string>('NAVE_POS_ID');
@@ -930,6 +937,10 @@ export class PedidoService {
       relations: ['productos'],
     });
 
+    if (escriturasErpBloqueadas() && (!pedido || pedido.erp_camino === 'NG')) {
+      return this.conservarPagoDuranteCorte(payment_check_url, token, external_payment_id, pedido);
+    }
+
     // ✅ VALIDACIÓN: Si no existe el pedido, rechazar la notificación
     if (!pedido) {
       console.error(
@@ -957,7 +968,8 @@ export class PedidoService {
     }
 
     // Idempotencia: si ya fue procesado, no repetir
-    if (pedido.estado !== 'PENDIENTE' && pedido.estado !== 'CANCELADO') {
+    const esWg = pedido.erp_camino === 'WG';
+    if (!esWg && pedido.estado !== 'PENDIENTE' && pedido.estado !== 'CANCELADO') {
       console.log(
         `ℹ Pedido ${pedido.external_id} ya procesado (${pedido.estado}).`,
       );
@@ -967,7 +979,7 @@ export class PedidoService {
       };
     }
 
-    const erp = this.erpResolver.resolver(pedido.erp_camino);
+    const erp = esWg ? null : this.erpResolver.resolver(pedido.erp_camino);
 
     // Consultar estado real del pago en Nave
     const resp = await fetch(payment_check_url, {
@@ -978,7 +990,10 @@ export class PedidoService {
         Accept: 'application/json',
       },
     });
-    console.log('📡 Verificando estado de pago en Nave...', payment_check_url);
+    if (esWg && !resp.ok) {
+      throw new HttpException('Nave no confirmó la verificación del pago', HttpStatus.BAD_GATEWAY);
+    }
+    if (!esWg) console.log('📡 Verificando estado de pago en Nave...', payment_check_url);
     const contentType = resp.headers.get('content-type') || '';
     let pago: any = null;
     if (contentType.includes('application/json')) {
@@ -987,7 +1002,7 @@ export class PedidoService {
       } catch (error: any) {
         console.error(
           '❌ Error parseando JSON de verificación de pago:',
-          error?.message || error,
+          esWg ? 'respuesta inválida' : error?.message || error,
         );
         throw new HttpException(
           {
@@ -1004,7 +1019,7 @@ export class PedidoService {
       console.error('❌ Verificación de pago no retornó JSON:', {
         status: resp.status,
         contentType,
-        body: raw?.slice(0, 500),
+        body: esWg ? undefined : raw?.slice(0, 500),
       });
       throw new HttpException(
         {
@@ -1018,6 +1033,15 @@ export class PedidoService {
     }
     const payment = pago?.payment ?? pago;
     const estado = payment?.status?.name ?? 'PENDING';
+    if (!erp) {
+      if (estado === 'APPROVED') {
+        if (payment.external_payment_id != null && payment.external_payment_id !== pedido.external_id) {
+          throw new ConflictException('El pago verificado corresponde a otro pedido');
+        }
+        await this.wgOutbox.registrarPago(pedido.id, mapearPagoNaveWg(pago, pedido.external_id));
+      }
+      return { message: 'Notificación WG procesada', estado: pedido.estado };
+    }
     console.log('Estado de pago Nave obtenido:', {
       payment_id: payment?.id,
       estado,
@@ -1261,6 +1285,35 @@ export class PedidoService {
     };
   }
 
+  private async conservarPagoDuranteCorte(url: string, token: string, externalId: string, pedido: Pedido | null) {
+    let raw: unknown;
+    try {
+      const resp = await fetch(url, {
+        headers: { Authorization: `Bearer ${token}`, 'User-Agent': 'axios', Accept: 'application/json' },
+        redirect: 'error', signal: AbortSignal.timeout(5000),
+      });
+      if (!resp.ok || !resp.headers.get('content-type')?.includes('application/json')) throw new Error();
+      raw = await resp.json();
+    } catch {
+      throw new HttpException({ code: 'ERR_NAVE_PAYMENT_CHECK_UNAVAILABLE',
+        message: 'NAVE no confirmó la verificación del pago.', retryable: true }, HttpStatus.BAD_GATEWAY);
+    }
+    const estado = estadoVerificadoNave(raw);
+    const pago = (raw as any)?.payment ?? raw;
+    if (estado === 'APPROVED') {
+      // La identidad confirmada tiene prioridad sobre una referencia del webhook.
+      // Si falta, se conserva como evidencia incompleta, nunca como aprobación.
+      const referencia = typeof pago.external_payment_id === 'string' && pago.external_payment_id
+        ? pago.external_payment_id : externalId;
+      await this.wgOutbox.registrarPagoEnRevision(referencia, mapearPagoNaveWg(raw, referencia));
+    }
+    return {
+      message: estado === 'APPROVED' ? 'Pago conservado para revisión durante el corte' : 'Estado de pago verificado sin acreditar un cobro',
+      estado: pedido?.estado ?? 'REQUIERE_ATENCION',
+      estadoPago: estado === 'APPROVED' ? 'APPROVED_EN_REVISION' : estado,
+    };
+  }
+
   private validarUrlVerificacionNave(value: unknown): string {
     if (typeof value !== 'string' || !value.trim()) {
       throw new BadRequestException('payment_check_url es obligatorio');
@@ -1393,6 +1446,7 @@ export class PedidoService {
     externalId: string,
     motivo = 'Pedido cancelado por administracion',
   ): Promise<Pedido> {
+    exigirEscrituraErp();
     motivo = this.normalizarMotivoCancelacion(
       motivo,
       'Pedido cancelado por administracion',
@@ -1460,6 +1514,7 @@ export class PedidoService {
     externalId: string,
     estado: 'PENDIENTE' | 'APROBADO',
   ): Promise<Pedido> {
+    exigirEscrituraErp();
     if (estado !== 'PENDIENTE' && estado !== 'APROBADO') {
       throw new BadRequestException('El estado debe ser PENDIENTE o APROBADO');
     }
@@ -1687,6 +1742,7 @@ export class PedidoService {
       }
 
       pedido = pedidoEncontrado;
+      if (pedido.erp_camino === 'WG') throw new ConflictException('Los pedidos WG se resuelven en el sistema de gesti?n');
 
       if (pedido.estado === 'APROBADO_MANUAL') {
         return;
@@ -1742,6 +1798,7 @@ export class PedidoService {
       }
 
       pedido = pedidoEncontrado;
+      if (pedido.erp_camino === 'WG') throw new ConflictException('Los pedidos WG se resuelven en el sistema de gesti?n');
 
       if (pedido.estado === 'CANCELADO_MANUAL') {
         return;
@@ -1766,6 +1823,7 @@ export class PedidoService {
   async aprobarTransferencia(
     externalId: string,
   ): Promise<{ pedido: Pedido; comprobante: any }> {
+    exigirEscrituraErp();
     if (this.transferenciasEnAprobacion.has(externalId)) {
       throw new ConflictException(
         `Pedido ${externalId} ya se esta aprobando en esta instancia`,
@@ -1955,6 +2013,7 @@ export class PedidoService {
     externalId: string,
     motivo?: string,
   ): Promise<Pedido> {
+    exigirEscrituraErp();
     const pedido = await this.pedidoRepo.findOne({
       where: { external_id: externalId },
     });

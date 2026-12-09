@@ -1,4 +1,7 @@
 import { ErpModule } from '../erp/erp.module';
+import { ErpOutboxModule } from '../erp/outbox/erp-outbox.module';
+import { PedidoHistoricoService } from './pedido-historico.service';
+import { PedidoHistoricoController } from './pedido-historico.controller';
 // src/pedido/pedido.module.ts
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
@@ -22,10 +25,11 @@ import { DeliveryConfigModule } from '../delivery-config/delivery-config.module'
     TelegramModule,
     CuponModule,
     ErpModule,
+    ErpOutboxModule,
     DeliveryConfigModule,
   ],
-  controllers: [PedidoController],
-  providers: [PedidoService, PedidoExpirationService],
+  controllers: [PedidoController, PedidoHistoricoController],
+  providers: [PedidoService, PedidoExpirationService, PedidoHistoricoService],
   exports: [PedidoService],
 })
 export class PedidoModule {}

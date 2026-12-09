@@ -1,5 +1,7 @@
 import { Module } from '@nestjs/common';
 import { validateErpConfig } from './erp/erp.config';
+import { ErpDataSource } from './erp/erp-data-source';
+import { ErpWriteGuard } from './erp/erp-write.guard';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
@@ -82,6 +84,7 @@ function getConfiguredRateLimit(
 
     // 🟡 Conexión Nacional Software (wetechv2)
     TypeOrmModule.forRootAsync({
+      dataSourceFactory: async (options) => new ErpDataSource(options!),
       imports: [ConfigModule],
       useFactory: (config: ConfigService) => ({
         type: 'mysql',
@@ -147,6 +150,7 @@ function getConfiguredRateLimit(
     DevelopmentRoutesModule.register(),
   ],
   providers: [
+    { provide: APP_GUARD, useClass: ErpWriteGuard },
     {
       provide: APP_GUARD,
       useClass: ThrottlerGuard,

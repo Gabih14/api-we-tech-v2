@@ -69,7 +69,7 @@ export class PedidoController {
   @AuthType('public')
   @HttpCode(HttpStatus.OK)
   async recibirWebhook(@Body() body: any) {
-    console.log('📩 Webhook Nave recibido:', body);
+    console.log('Webhook Nave recibido');
 
     // ✅ Procesar sincrónico
     // Si hay error, lanza excepción y NestJS retorna 4xx/5xx
@@ -79,6 +79,7 @@ export class PedidoController {
     return {
       message: 'Notificación procesada correctamente.',
       estado: resultado.estado,
+      ...('estadoPago' in resultado ? { estadoPago: resultado.estadoPago } : {}),
     };
   }
 

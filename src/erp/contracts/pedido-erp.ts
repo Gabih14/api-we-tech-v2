@@ -52,7 +52,8 @@ export const ESTADOS_PEDIDO_ERP = [
 ] as const;
 
 export interface ResultadoPedidoERP {
-  id: number;
+  id?: number;
+  caminoViejo?: boolean;
   externalId: string;
   estado: (typeof ESTADOS_PEDIDO_ERP)[number];
   presupuesto?: unknown;

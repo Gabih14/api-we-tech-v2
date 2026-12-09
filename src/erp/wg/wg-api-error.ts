@@ -42,6 +42,8 @@ export function clasificarErrorWg(
     case 423:
       return error('configuracion', 'base en sólo lectura');
     case 404:
+      if (detalle?.caminoViejo === true)
+        return error('definitivo', 'pedido histórico de solo consulta');
       if (detalle?.pagoGuardado === true)
         return error('pago_guardado', 'pago recibido por WG');
       if (detalle?.sinPedidos === true)

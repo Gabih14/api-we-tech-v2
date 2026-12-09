@@ -2,8 +2,8 @@
 
 `ErpModule` registra el cliente WG y su adaptador para uso interno. El resolver
 y el checkout siguen operando con NG. `WG_API_ACTIVA=true` se rechaza al arrancar.
-No hay controlador, despachador, tareas programadas ni reintentos automáticos
-para WG.
+E1-2B no agregó controlador ni despacho. El código vigente incluye el worker
+y los reintentos internos de E1-2C, separados del checkout público.
 
 ## Transporte y operaciones
 
@@ -21,8 +21,8 @@ para WG.
 - Un alta sólo lleva el pago pendiente. El mapeo usa subtotales calculados por
   la tienda, conserva el importe final al centavo y distingue el costo
   adicional de envío de un ítem virtual ya incluido. El cupón identifica el
-  descuento aplicado en el importe de línea. Los reintentos futuros conservarán
-  el cuerpo y el `externalId` originales.
+  descuento aplicado en el importe de línea. La outbox E1-2C conserva en los
+  reintentos el cuerpo y el `externalId` originales.
 - Se distinguen configuración, rechazo definitivo, falla recuperable, resultado
   ambiguo y pago guardado. En errores HTTP se conserva el estado, el detalle
   sanitizado y `Retry-After` si está presente. Un POST que pierde la respuesta
@@ -51,8 +51,15 @@ confirmar en PRUEBA:
    bonificación completa? Las pruebas de esta fase simulan el contrato.
 5. ¿Cómo distingue WG las cuotas del bloqueo por autenticación en un `429`
    sin `Retry-After`? Se conserva el detalle recibido y queda pendiente
-   definir la espera operativa al implementar el worker.
+   confirmar la distinción operativa con WG. El worker vigente espera al menos
+   15 minutos cuando recibe 429 sin `Retry-After`.
 
 La [migración de `erp_camino`](../migrations/20261207_add_erp_camino_to_pedido.sql)
 sigue siendo un requisito previo a cualquier despliegue de la versión, aun con
 WG desactivado. [Procedimiento y reglas de corte](./erp-e1-2a.md).
+
+E1-2C agregó `POST .../cobro` y despacho interno controlado por
+`WG_DESPACHO_ACTIVO=true` y `WG_PAUSA=false`. `WG_API_ACTIVA=false` no deshabilita
+por sí sola ese despacho. `WG_LECTURAS_ACTIVAS` no tiene conexión funcional.
+La configuración TLS productiva no se modifica en D0; identificación del
+ambiente, `/yo` e históricos se preparan en [la herramienta aislada D0](erp-e1-2d-d0.md).
