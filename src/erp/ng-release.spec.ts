@@ -120,12 +120,13 @@ describe('Release NG con los seis flags false (HTTP real, servicios aislados)', 
     },
   );
 
-  it('READ puede invocar explícitamente el histórico: el flag de lecturas no lo desactiva', async () => {
+  it('READ no puede consultar el historico aunque los seis flags esten apagados', async () => {
     await request(app.getHttpServer())
       .get('/pedido/test-release/erp-historico')
       .set('Authorization', 'Bearer test-read')
-      .expect(200);
-    expect(wg.consultarPedido).toHaveBeenCalledTimes(1);
+      .expect(403);
+    expect(repo.findOneBy).not.toHaveBeenCalled();
+    expect(wg.consultarPedido).not.toHaveBeenCalled();
     expect(repo.save).not.toHaveBeenCalled();
   });
 

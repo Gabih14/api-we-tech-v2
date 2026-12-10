@@ -66,7 +66,13 @@ cambiando una bandera. No se ofrece atomicidad distribuida entre ERP y back.
 ## Históricos
 
 Entrada optativa nueva: `GET /pedido/:externalId/erp-historico`, con `AuthType('read')`
-y el guard existente. El GET de pedido habitual continúa mostrando datos locales.
+y el guard existente. **Desde la correccion de seguridad del 10/12/2026 la ruta
+esta temporalmente bloqueada:** un token READ valido recibe 403
+`ERR_HISTORICO_DESHABILITADO`, sin consultar back ni WG. No hay identidad
+administrativa con permisos verificables disponible en este endpoint.
+Ver [restriccion y habilitacion posterior](seguridad-historicos-d1.md).
+El GET de pedido habitual continúa mostrando datos locales, sin cambios.
+Lo siguiente describe el servicio interno, no un acceso HTTP habilitado.
 La consulta histórica exige pedido local NG, hace únicamente GET a WG y nunca
 guarda un cambio de estado/camino ni reenvía el alta.
 
