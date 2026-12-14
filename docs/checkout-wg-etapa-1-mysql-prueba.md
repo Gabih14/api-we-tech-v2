@@ -1,7 +1,45 @@
 # Ensayo manual del intento de checkout en Alpine / MySQL 8.0.46
 
-Estado: **preparado, no ejecutado contra MySQL real**. No es un despliegue del backend.
+Estado: **smoke integrado ejecutado contra MySQL 8.0.46 aislado; matriz ampliada pendiente**.
+No es un despliegue del backend.
 Ver [diseño y límites](checkout-wg-etapa-1-intentos.md).
+
+Actualización operativa del 14/12/2026: se compiló con `npm run build` usando las
+dependencias locales y se generó un artefacto nuevo de 929 entradas. El inventario
+contiene package/lock, `dist`, verificador, Dockerfile y la migración; no contiene
+`.env`, `.git`, `node_modules`, perfiles, claves ni `checkout.json`. El archivo y su
+manifiesto se copiaron a
+`/home/wetech/wetech-checkout-prueba/preparado-20261214-v4/` y el SHA256 verificó OK.
+La preparación inicial no ejecutó la migración.
+
+Ejecución autorizada posterior del 14/12/2026:
+
+- Se verificaron volumen exclusivo, red Docker interna `172.18.0.0/16`, cero puertos
+  publicados, sin privilegios y secreto de prueba montado readonly. No se tocaron
+  `mdz3dstore_test`, `we_tech_back_test`, producción, WG ni pagos reales.
+- MySQL confirmó versión `8.0.46`, UUID
+  `1e570ef1-f5a5-11f1-a665-01197915feb9` y hostname `005449354c8a`, aprobados por
+  el operador. El esquema y usuario objetivo no existían antes del ensayo.
+- Se creó exclusivamente `we_tech_checkout_test`, se ejecutó una vez la migración
+  con sus guardas de identidad y se verificó una tabla InnoDB vacía, dos UNIQUE,
+  tres CHECK, JSON y `DECIMAL(32,0)`.
+- La cuenta `checkout_test` quedó limitada a `172.18.0.0/255.255.0.0`, con solamente
+  `SELECT`, `INSERT` y `UPDATE` sobre `checkout_wg_intento`; sin privilegios globales,
+  de schema, DELETE, DDL, GRANT OPTION ni acceso desde cualquier host.
+- La imagen del verificador quedó identificada como
+  `sha256:1098ab95eb4e22fe44736e0f6de0cc4fcdc3eff462a75ff7d578aa2b9c6b9ad9`.
+  `exercise` y `restart` terminaron OK: concurrencia, UNIQUE, titularidad, precisión
+  superior a 2^53, rollback, estados, replay y recuperación entre procesos.
+- La comprobación agregada final encontró dos filas ficticias únicas, cero prefijos
+  fuera de `test-`, cero JSON inválidos y los estados esperados. Reserva WG y pago
+  fueron simulados; no hubo HTTP WG ni dinero real.
+- Evidencias y manifiestos privados quedaron bajo el directorio del ensayo y
+  verificaron OK. El perfil DBA temporal fue eliminado, no quedaron contenedores
+  verificadores y `mysql_wetech_prueba` terminó detenido, sin puertos publicados.
+
+Este resultado aprueba el smoke nativo descrito en las secciones 1-5. No aprueba
+todavía la matriz ampliada de guards negativos, CHECK/límites, deadlocks, timeouts,
+pérdidas de conexión y caídas de proceso enumerada al final de esta guía.
 
 ## Aislamiento y requisitos
 
@@ -21,8 +59,8 @@ Se necesitan:
   La ejecución final no necesita internet, WG, CA, tokens, Clerk, ERP NG ni Nave.
 - Directorio de evidencia privado nuevo para cada ensayo. Los fixtures usan SKU y actores ficticios.
 
-**Los pasos de creación/importación/ejecución siguientes son instrucciones futuras para el operador.**
-No ejecutarlos sin aprobar las escrituras de ensayo. Esta preparación no aplica migraciones.
+**Los pasos siguientes documentan el procedimiento reproducible usado por el operador.**
+No repetirlos sin una nueva autorización de escritura y un directorio de ensayo nuevo.
 Si falla un comando, detenerse: no continuar, no agregar `--force`, no cambiar guards para sortear el fallo.
 El DDL MySQL no revierte con ROLLBACK: ante una ejecución parcial, inspeccionar antes de decidir limpieza.
 
@@ -33,7 +71,7 @@ no iniciar `main.js`, Nest ni Docker Compose. La compilación debe incluir los a
 de esta etapa y sus mapeadores, no sólo un archive del HEAD que aún no los contiene.
 
 ```powershell
-pnpm run build
+npm run build
 if ($LASTEXITCODE -ne 0) { throw 'Compilacion fallida' }
 if (!(Test-Path dist/src/erp/checkout-wg/checkout-wg-intento.service.js)) { throw 'Falta modulo compilado' }
 $checkoutStage = Join-Path $PWD '.tmp/checkout-wg-artifact'

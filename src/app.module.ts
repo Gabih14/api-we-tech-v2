@@ -38,6 +38,7 @@ import { AuthModule } from './auth/auth.module';
 import { StkAtributoModule } from './stk-atributo/stk-atributo.module';
 import { AdminTaxonomiaModule } from './admin-taxonomia/admin-taxonomia.module';
 import { DevelopmentRoutesModule } from './development-routes/development-routes.module';
+import { CheckoutWgV3Module } from './erp/checkout-wg-v3/checkout-wg-v3.module';
 import {
   DEFAULT_RATE_LIMIT_GLOBAL,
   DEFAULT_RATE_LIMIT_TTL_MS,
@@ -150,6 +151,7 @@ function getConfiguredRateLimit(
     StkAtributoModule,
     AdminTaxonomiaModule,
     DevelopmentRoutesModule.register(),
+    CheckoutWgV3Module,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ErpWriteGuard },

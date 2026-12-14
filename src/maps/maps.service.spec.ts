@@ -20,7 +20,9 @@ describe('MapsService', () => {
   });
 
   it('no expone detalles del proveedor ni URLs con su clave en errores', async () => {
-    mockedAxios.get.mockRejectedValue(new Error('https://maps.invalid/?key=synthetic-private'));
+    mockedAxios.get.mockRejectedValue(
+      new Error('https://maps.invalid/?key=synthetic-private'),
+    );
     const result = await service.getDistanceToDestination('Test', 'Test');
     expect(result.error).toBeDefined();
     expect(JSON.stringify(result)).not.toContain('synthetic-private');
@@ -183,17 +185,27 @@ describe('MapsService', () => {
     mockedAxios.get.mockResolvedValueOnce({
       data: {
         status: 'OK',
-        rows: [{ elements: [{
-          status: 'OK',
-          distance: { text: '7 km', value: 7000 },
-          duration: { text: '15 mins', value: 900 },
-        }] }],
+        rows: [
+          {
+            elements: [
+              {
+                status: 'OK',
+                distance: { text: '7 km', value: 7000 },
+                duration: { text: '15 mins', value: 900 },
+              },
+            ],
+          },
+        ],
       },
     });
 
-    const result = await service.getDistanceToDestination('Calle imprecisa', 'Maipú', {
-      pin: { latitud: -32.99, longitud: -68.79 },
-    });
+    const result = await service.getDistanceToDestination(
+      'Calle imprecisa',
+      'Maipú',
+      {
+        pin: { latitud: -32.99, longitud: -68.79 },
+      },
+    );
 
     expect(result).toMatchObject({
       distance: '7 km',
@@ -203,5 +215,94 @@ describe('MapsService', () => {
     const url = new URL(mockedAxios.get.mock.calls[0][0]);
     expect(url.pathname).toBe('/maps/api/distancematrix/json');
     expect(url.searchParams.get('destinations')).toBe('-32.99,-68.79');
+  });
+
+  it('V3 verifica coherencia del pin antes de aceptar los metros', async () => {
+    mockedAxios.get
+      .mockResolvedValueOnce({
+        data: {
+          status: 'OK',
+          results: [
+            {
+              formatted_address: 'San Martin 100, Mendoza, Argentina',
+              address_components: [
+                { types: ['route'], long_name: 'San Martin' },
+                { types: ['street_number'], long_name: '100' },
+                { types: ['locality'], long_name: 'Mendoza' },
+                {
+                  types: ['administrative_area_level_1'],
+                  short_name: 'Mendoza',
+                },
+                { types: ['country'], short_name: 'AR' },
+                { types: ['postal_code'], short_name: 'M5500ABC' },
+              ],
+            },
+          ],
+        },
+      })
+      .mockResolvedValueOnce({
+        data: {
+          status: 'OK',
+          rows: [
+            {
+              elements: [
+                {
+                  status: 'OK',
+                  distance: { text: '10.5 km', value: 10500 },
+                  duration: { text: '20 min', value: 1200 },
+                },
+              ],
+            },
+          ],
+        },
+      });
+
+    const result = await service.getVerifiedDistanceToDestination(
+      'San Martin 100',
+      'Mendoza',
+      {
+        province: 'Mendoza',
+        country: 'AR',
+        postalCode: '5500',
+        pin: { latitud: -32.9, longitud: -68.8 },
+      },
+    );
+
+    expect(result).toMatchObject({
+      destinationResolved: 'San Martin 100, Mendoza, Argentina',
+      raw: { distance: { value: 10500 } },
+    });
+    expect(mockedAxios.get).toHaveBeenCalledTimes(2);
+    expect(mockedAxios.get.mock.calls[0][0]).toContain('/geocode/json?latlng=');
+  });
+
+  it('V3 no calcula distancia si el pin pertenece a otra localidad', async () => {
+    mockedAxios.get.mockResolvedValueOnce({
+      data: {
+        status: 'OK',
+        results: [
+          {
+            formatted_address: 'San Martin 100, Maipu, Argentina',
+            address_components: [
+              { types: ['route'], long_name: 'San Martin' },
+              { types: ['locality'], long_name: 'Maipu' },
+              { types: ['administrative_area_level_1'], short_name: 'Mendoza' },
+              { types: ['country'], short_name: 'AR' },
+            ],
+          },
+        ],
+      },
+    });
+
+    await expect(
+      service.getVerifiedDistanceToDestination('San Martin 100', 'Mendoza', {
+        province: 'Mendoza',
+        country: 'AR',
+        pin: { latitud: -32.9, longitud: -68.8 },
+      }),
+    ).resolves.toMatchObject({
+      error: 'El pin no coincide con la direccion confirmada',
+    });
+    expect(mockedAxios.get).toHaveBeenCalledTimes(1);
   });
 });

@@ -85,6 +85,18 @@ describe('V2: catalogo comercial WG sin NG', () => {
     expect(v.comercialWg.campos.subgrupo).toEqual({ estado: 'invalido' });
     expect(v.comercialWg.campos.familia).toEqual({ estado: 'ausente' });
   });
+  it('conserva el SKU exacto con espacios perifericos sin normalizarlo', () => {
+    const item = mapearItemCatalogoWg(raw({ id: ' TEST-SKU ' }));
+    expect(item.id).toBe(' TEST-SKU ');
+  });
+  it('acepta factorCaja entero positivo observado sin inferir cantidades', () => {
+    const numeric = mapearItemCatalogoWg(raw({ factorCaja: 12 }));
+    const nullable = mapearItemCatalogoWg(raw({ factorCaja: null }));
+    const invalid = mapearItemCatalogoWg(raw({ factorCaja: 0 }));
+    expect(numeric.campos.factorCaja).toEqual({ estado: 'valido', valor: 12 });
+    expect(nullable.campos.factorCaja).toEqual({ estado: 'nulo' });
+    expect(invalid.campos.factorCaja).toEqual({ estado: 'invalido' });
+  });
   it('agrupa solo por padre real y clasificacion, nunca por prefijos o descripcion', () => {
     const rows = project(
       raw({

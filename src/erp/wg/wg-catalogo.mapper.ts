@@ -49,7 +49,6 @@ export function mapearItemCatalogoWg(valor: unknown): ItemCatalogoWg {
     !precios ||
     typeof item.id !== 'string' ||
     !item.id.trim() ||
-    item.id !== item.id.trim() ||
     item.id.length > 256 ||
     !(
       item.padre === null ||
@@ -245,6 +244,10 @@ export function observar(obj: Record<string, unknown>, key: string): CampoWg {
     return typeof value === 'number' &&
       Number.isSafeInteger(value) &&
       value >= 0
+      ? { estado: 'valido', valor: value }
+      : { estado: 'invalido' };
+  if (key === 'factorCaja' && typeof value === 'number')
+    return Number.isSafeInteger(value) && value > 0
       ? { estado: 'valido', valor: value }
       : { estado: 'invalido' };
   if (key === 'ivainc' || key === 'grupoWebHeredado' || key === 'usaSeries')

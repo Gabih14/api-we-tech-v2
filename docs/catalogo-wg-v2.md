@@ -1,14 +1,59 @@
 # V2 - Catalogo WG usable por React (implementacion local, 14/12/2026)
 
-Estado: implementado localmente. Lectura real manual completada; contrato V2 todavia NO aprobado.
+Estado: implementado localmente. Lectura real, contraste offline e integracion local
+NestJS-React completados; contrato V2 todavia NO aprobado.
 
 Actualizacion operativa del 14/12/2026: el usuario verifico /yo con TLS e identidad
 PRUEBA, completo el listado MINORISTA paginado y comprobo su SHA256. Se preparo
-una propuesta privada de cohorte, pendiente de aprobacion humana y contraste con
-los mapeadores reales NestJS/React. Se observaron identificadores con espacios,
-mas de una moneda y factorCaja numerico/nulo; no se normalizaron identificadores
-ni se convirtieron monedas. La captura, cohortes, hashes y credenciales permanecen
+una propuesta privada de cohorte, pendiente de aprobacion humana. El contraste
+offline con los mapeadores reales NestJS/React se completo sobre la captura
+persistida. Se observaron identificadores con espacios, mas de una moneda y
+factorCaja numerico/nulo; los identificadores se conservan exactos, sin trim, y
+no se convierten monedas. La captura, cohortes, hashes y credenciales permanecen
 fuera de Git. No hubo reservas, pagos, consultas MySQL ni activacion WG en NestJS.
+
+## Cierre operativo offline del 14/12/2026
+
+- La evidencia temporal se copio a almacenamiento privado persistente bajo
+  `/home/wetech/wetech-wg/evidence/`, con directorios `700` y archivos privados.
+  Origen y copia coincidieron archivo por archivo; el temporal se conserva como
+  segunda copia hasta completar la aprobacion. Los SHA256 de captura, cohorte e
+  informe agregado verificaron correctamente. No se registran aqui sus valores.
+- La captura contiene 1.447 items, sin IDs duplicados. El mapper anterior aceptaba
+  1.444 y rechazaba solamente tres IDs con espacios perifericos. El mapper corregido
+  acepta los 1.447 y conserva esos IDs exactamente; no normaliza ni cambia referencias.
+- `factorCaja` fue numero entero seguro y positivo en 983 items, y null en 464.
+  Se acepta esa representacion numerica como observacion tipada, sin usarla para
+  cantidades, peso, packs o checkout. Los null permanecen distinguidos.
+- El recorrido offline corregido NestJS -> DTO publico -> adaptador React completo
+  440 productos backend, 1.022 variantes y 184 productos visuales, sin errores de
+  relaciones. Es una comprobacion privada sin red; no sustituye el ensayo integrado
+  de servidor, cache, auth y navegador.
+- La cohorte propuesta contiene 10 SKU y dos padres de contexto; todos pertenecen
+  exactamente a la captura y su hash interno coincide. Sigue con cero aprobaciones
+  humanas. No se incluyen los identificadores comerciales en Git.
+- Se observaron monedas PES y DOL. Solo PES se proyecto con la configuracion V2 de
+  prueba; DOL se conserva textual y no se convierte ni se publica como PES.
+- Pruebas posteriores a la correccion: backend 1.008 aprobadas y 43 omitidas;
+  frontend 237 aprobadas; herramientas 16 aprobadas. Nest compila y React aprueba
+  `tsc --noEmit`; los nueve diagnosticos TypeScript registrados antes ya no se reproducen.
+
+## Ensayo integrado local del 14/12/2026
+
+- Se uso la captura privada preservada y verificada; no se consulto nuevamente WG.
+- Nest sirvio HTTP real con `WgCatalogoService` y un transporte replay limitado a
+  ocho paginas MINORISTA de la captura. Dos solicitudes concurrentes compartieron
+  el snapshot; no hubo lecturas NG ni listas mayoristas.
+- Los endpoints entregaron 440 productos y 1.022 variantes. Facetas y colores se
+  derivaron del mismo snapshot; colores permanecio vacio por falta de contrato.
+- El DTO HTTP fue consumido por `mapWgProducts`, `getPurchaseState` y el `addToCart`
+  reales de React: 184 productos visuales, `compraHabilitada=false` y cero filas de
+  carrito aun forzando `ignoreStock` sobre todos los productos.
+- El informe saneado y su SHA256 quedaron junto a la evidencia privada. No contiene
+  SKU, nombres, precios ni hashes comerciales.
+- Este ensayo cubre la integracion programatica HTTP NestJS -> adaptadores React.
+  La revision visual interactiva en navegador con la cohorte sigue siendo parte de
+  la aprobacion humana; no se la presenta como validacion comercial automatizada.
 
 El resto de esta guia describe la implementacion y preparacion iniciales.
 Durante la implementacion inicial no se ejecutaron GET reales, migraciones, pagos, cambios de flags ni despliegues.
@@ -56,12 +101,12 @@ confirmaciones 12/12 y apartado 6 del plan integral. Ningun fixture es evidencia
 
 | Campo/documento | Implementacion | Verificacion pendiente |
 | --- | --- | --- |
-| id, descripcion, padre, esPadre | SKU exacto; agrupa por padre y clasificacion directa; padres no comprables | Padres incluidos, raices null, profundidad y tipos efectivos |
+| id, descripcion, padre, esPadre | SKU exacto, incluidos espacios observados; no hace trim; agrupa por padre y clasificacion directa; padres no comprables | Aceptacion humana de los SKU de cohorte y confirmacion de que WG mantendra su identidad exacta |
 | visible, discontinuado | Ocultos/discontinuados excluidos del DTO publico; lector privado los conserva | Cobertura del listado y reglas de publicacion |
 | disponibleWeb | Sin restar colchon ni sumar existencias; se conserva tambien disponibleWebOriginal | Tipo/unidad, fracciones y concordancia de cohorte |
 | grupo/subgrupo/familia/rubro | Conservados sin derivarlos del SKU o descripcion | Strings vs referencias, nulos y clasificacion real |
 | grupoWeb, grupoWebHeredado | Referencia id/nombre y observacion explicita | Tipo de id, bandera/herencia y alcance |
-| unidad/barcode/factorCaja/usaSeries | Observaciones tipadas acotadas; no se usan para inferir peso o cantidades | Formatos y semantica reales |
+| unidad/barcode/factorCaja/usaSeries | Observaciones tipadas acotadas; factorCaja admite entero seguro positivo o null; no se usa para inferir peso o cantidades | Semantica comercial de factorCaja si alguna etapa futura pretende usarlo |
 | precios MINORISTA/MINORISTA CON IVA/MAYORISTA | Strings exactos hasta 4 decimales; minima con bigint; sin conversion de moneda | Listas realmente devueltas y permisos MAYORISTA |
 | ivainc/alicuota/vigencia | Se conservan estados/valores admitidos; no se calculan impuestos | Tipos, unidades, IVA y vigencia efectivos |
 | fotos | Cantidad observada; NO URL ni BLOB | Uso de activos existentes autorizado o degradacion aceptada |
@@ -173,26 +218,25 @@ como autorizacion de exportacion ni lanzar mayorista sin permiso WG independient
 
 ## Bloqueantes y aceptacion pendiente
 
-1. Primera respuesta real y cohorte explicada, forma de padres/grupos y tipos.
-2. Fuente confirmada de peso, material y colores/HEX; sin eso no se promete
+1. Aprobacion humana de los 10 SKU y dos padres de contexto de la cohorte privada.
+2. Respuesta de Federico para los cuatro faltantes registrados: `peso`, `material`,
+   `color_HEX` e `imagenes_URL`; sin eso no se promete
    equivalencia de variantes ni tarifas/descuentos por peso en etapas posteriores.
 3. Activos fotograficos autorizados o aceptacion explicita de placeholder/SEO vacio.
 4. Moneda, IVA, vigencias, precision visual y permiso MAYORISTA con sesion Clerk real.
-5. Ensayo integrado Nest-React en aislamiento, caches, cuota compartida y sin NG.
-   No basta que las pruebas con mocks pasen. No habilitar compras para validarlo.
-
-Los nueve diagnosticos TypeScript React anteriores al cierre V2 siguen pendientes:
-HomePage (4), ProductCard (1), discounts (1), fetchProducts (2) y un parametro sin
-uso de CheckoutAdress dejado en V1 (1). No se modifico V1 para corregirlo. Compilacion
-Vite en memoria valida el empaquetado; no equivale a TypeScript completamente limpio.
+5. Revision visual en navegador de la cohorte y aceptacion comercial de la
+   degradacion sin peso, color ni imagen. La integracion programatica aislada ya paso;
+   no habilitar compras para completar la revision visual.
 
 ## Verificacion ejecutada y archivos de V2
 
-- Backend completo: 1.006 aprobadas, 43 omitidas en 2 suites nativas; TypeScript aprobado.
+- Backend completo: 1.008 aprobadas, 43 omitidas en 2 suites nativas; TypeScript aprobado.
 - React: 237 aprobadas, incluida compilacion Vite en memoria sin emitir dist ni
-  ejecutar prerender/HTTP real. TypeScript no aprobado por los 9 diagnosticos previos.
+  ejecutar prerender/HTTP real; `tsc --noEmit` aprobado.
 - Herramientas: 16 aprobadas (lector con transporte simulado y seguridad/comparacion),
   sintaxis candidates.cjs aprobada. Ninguna prueba usa datos comerciales reales.
+- Ensayo privado real: 2 pruebas Nest HTTP aprobadas y consumidor React aprobado;
+  8 paginas replay, cero consultas WG/NG, cache compartida y carrito WG bloqueado.
 - Se verifican permisos mayoristas 401/403/200 con Clerk simulado, ausencia de
   fallback NG, cache/paginacion/errores, IDs/padres, importes exactos, datos invalidos,
   carrito NG y bloqueo WG aun con ignoreStock. Al perder acceso mayorista tambien
@@ -205,10 +249,12 @@ Backend:
 - src/erp/wg/wg-catalogo.mapper.ts, wg-catalogo.service.ts, wg-catalogo.spec.ts.
 - src/erp/wg/wg-catalogo-publico.ts, wg-catalogo.module.ts, wg-catalogo-v2.spec.ts (nuevos).
 - src/stk-item/stk-item.controller.ts, stk-item.module.ts, stk-item.wg-http.spec.ts.
+- src/stk-item/stk-item.wg-offline-real.spec.ts (condicionado por captura privada).
 - src/colors/colors.controller.ts, colors.module.ts.
 - src/seo/seo.service.ts, seo.module.ts, seo.service.spec.ts.
 - src/erp/erp.module.spec.ts (grafo Nest incluye colores y cache compartida).
 - scripts/wg-catalogo-prueba/candidates.cjs y candidates.test.cjs (nuevos), safety.cjs y safety.test.cjs.
+- scripts/wg-catalogo-prueba/react-offline-consumer.cjs.
 - Esta guia, plan-integracion-fullstack-wg.md y avisos de vigencia en catalogo-wg-prueba.md,
   validacion-real-catalogo-wg.md y seleccion-cohorte-wg-prueba.md.
 
@@ -221,4 +267,6 @@ React:
 
 No se modificaron en V2 checkout NG, pagos, stock, autenticacion V1, migraciones,
 formatPrice ni credenciales. Los cambios locales previos V1 permanecen sin commit.
-La evidencia real esta en el entorno privado del usuario. El contraste de contratos sigue pendiente: V2 no se declara aprobada ni se comienza V3.
+La evidencia real y el informe agregado estan en el entorno privado del usuario.
+El contraste y la integracion programatica estan completos; quedan los bloqueantes
+de aceptacion enumerados arriba. V2 no se declara aprobada ni se comienza V3.

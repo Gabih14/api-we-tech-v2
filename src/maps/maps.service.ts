@@ -29,6 +29,7 @@ type GoogleGeocodeResult = {
 
 type DestinationContext = {
   province?: string;
+  department?: string;
   country?: string;
   postalCode?: string;
   pin?: UbicacionPinDto;
@@ -56,7 +57,9 @@ export class MapsService {
 
     try {
       const { pin } = context;
-      const geocodeResult = pin ? null : await this.geocodeDestination(destination);
+      const geocodeResult = pin
+        ? null
+        : await this.geocodeDestination(destination);
 
       if (!pin && !this.isSpecificStreetAddress(geocodeResult)) {
         return {
@@ -77,7 +80,9 @@ export class MapsService {
       const data = response.data;
 
       if (data.status !== 'OK') {
-        throw new Error(data.error_message || 'Error en la respuesta de la API');
+        throw new Error(
+          data.error_message || 'Error en la respuesta de la API',
+        );
       }
 
       const element = data.rows?.[0]?.elements?.[0];
@@ -93,16 +98,99 @@ export class MapsService {
           (pin ? destination : geocodeResult?.formatted_address) ||
           data.destination_addresses?.[0] ||
           destinationParam,
-        ...(geocodeResult && { direccionSeparada: this.separarDireccion(geocodeResult) }),
+        ...(geocodeResult && {
+          direccionSeparada: this.separarDireccion(geocodeResult),
+        }),
         originResolved: data.origin_addresses?.[0],
         raw: element,
       };
     } catch (err) {
       return {
         error: 'No se pudo obtener la distancia',
-        detail: 'El proveedor de mapas no pudo resolver la consulta. Intentelo nuevamente.',
+        detail:
+          'El proveedor de mapas no pudo resolver la consulta. Intentelo nuevamente.',
       };
     }
+  }
+
+  /** V3: valida el pin por geocodificacion inversa antes de usar sus metros. */
+  async getVerifiedDistanceToDestination(
+    address: string,
+    city: string,
+    context: DestinationContext & { pin: UbicacionPinDto },
+  ) {
+    try {
+      const geocodeResult = await this.reverseGeocodePin(context.pin);
+      if (
+        !geocodeResult ||
+        !this.isCoherentDestination(geocodeResult, address, city, context)
+      ) {
+        return {
+          error: 'El pin no coincide con la direccion confirmada',
+          detail: 'Revisa calle, localidad, provincia, pais y codigo postal.',
+        };
+      }
+      const route = await this.getDistanceToDestination(address, city, context);
+      if ('error' in route) return route;
+      return {
+        ...route,
+        destinationResolved:
+          geocodeResult.formatted_address ?? route.destinationResolved,
+        direccionSeparada: this.separarDireccion(geocodeResult),
+      };
+    } catch {
+      return {
+        error: 'No se pudo verificar la direccion',
+        detail:
+          'El proveedor de mapas no pudo confirmar el pin y la direccion.',
+      };
+    }
+  }
+
+  private async reverseGeocodePin(
+    pin: UbicacionPinDto,
+  ): Promise<GoogleGeocodeResult | null> {
+    const url = `https://maps.googleapis.com/maps/api/geocode/json?latlng=${encodeURIComponent(`${pin.latitud},${pin.longitud}`)}&key=${this.googleApiKey}`;
+    const response = await axios.get(url);
+    const data = response.data;
+    if (data.status !== 'OK')
+      throw new Error(data.error_message || 'Error al validar el pin');
+    return data.results?.[0] ?? null;
+  }
+
+  private isCoherentDestination(
+    result: GoogleGeocodeResult,
+    address: string,
+    city: string,
+    context: DestinationContext,
+  ): boolean {
+    const resolved = this.separarDireccion(result);
+    const normalize = (value?: string) =>
+      (value ?? '')
+        .trim()
+        .normalize('NFD')
+        .replace(/[\u0300-\u036f]/g, '')
+        .toLocaleLowerCase('es-AR');
+    const addressNormalized = normalize(address);
+    const street = normalize(resolved.calle);
+    const resolvedCity = normalize(resolved.ciudad);
+    const requestedCity = normalize(city);
+    const requestedDepartment = normalize(context.department);
+    const coherentCity =
+      resolvedCity === requestedCity ||
+      (requestedDepartment &&
+        requestedCity === `${resolvedCity} - ${requestedDepartment}`);
+    return Boolean(
+      street &&
+      addressNormalized.includes(street) &&
+      coherentCity &&
+      (!context.province ||
+        normalize(resolved.provincia) === normalize(context.province)) &&
+      (!context.country ||
+        normalize(resolved.pais) === normalize(context.country)) &&
+      (!context.postalCode ||
+        resolved.codigoPostal === context.postalCode.trim()),
+    );
   }
 
   private async geocodeDestination(

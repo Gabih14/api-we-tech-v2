@@ -159,6 +159,7 @@ describe('DeliveryConfigService', () => {
       expect.objectContaining({
         itemId: 'ENV-10K-GM-DELIVERY',
         costoTotal: 1000,
+        costoTotalExacto: '1000.00',
         origen: 'env',
         deliveryConfigId: null,
       }),
@@ -192,13 +193,7 @@ describe('DeliveryConfigService', () => {
   it('aplica una configuracion si coincide cualquiera de sus departamentos', async () => {
     stkItemRepository.find.mockResolvedValue([]);
     repository.find.mockResolvedValue([
-      configFor(
-        5,
-        'Mendoza',
-        ['Capital', 'Godoy Cruz'],
-        60,
-        'ENV-MULTI',
-      ),
+      configFor(5, 'Mendoza', ['Capital', 'Godoy Cruz'], 60, 'ENV-MULTI'),
     ]);
     stkItemRepository.findOne.mockResolvedValue(itemEnv('ENV-MULTI', '6000'));
 
@@ -292,13 +287,13 @@ describe('DeliveryConfigService', () => {
       departamentos:
         departamentos === null
           ? []
-          : (Array.isArray(departamentos)
+          : ((Array.isArray(departamentos)
               ? departamentos
               : [departamentos]
             ).map((departamento, index) => ({
               id: index + 1,
               departamento,
-            })) as any,
+            })) as any),
       kms,
       item,
     };
