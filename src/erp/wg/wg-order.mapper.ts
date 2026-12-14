@@ -23,6 +23,14 @@ export function validarExternalIdWg(id: string) {
   }
 }
 
+/** Fecha y hora de Mendoza en el formato del ALTA. */
+export function fechaPedidoWg(instante: Date): string {
+  const fecha = Object.fromEntries(
+    fechaMendoza.formatToParts(instante).map((p) => [p.type, p.value]),
+  );
+  return `${fecha.year}-${fecha.month}-${fecha.day} ${fecha.hour}:${fecha.minute}:${fecha.second}`;
+}
+
 function centavos(importe: number): number {
   if (
     !Number.isSafeInteger(importe) ||
@@ -38,7 +46,9 @@ function precio(diezmilesimas: number): string {
   return (diezmilesimas / 10000).toFixed(diezmilesimas % 100 === 0 ? 2 : 4);
 }
 
-function mapearCliente(cliente: ClientePedidoERP): AltaPedidoWg['cliente'] {
+export function mapearClienteWg(
+  cliente: ClientePedidoERP,
+): AltaPedidoWg['cliente'] {
   const { tipo, numero } = cliente.documento;
   const documento = numero.trim().replaceAll('-', '');
   if (
@@ -172,15 +182,12 @@ export function mapearAltaPedidoWg(pedido: PedidoParaERP): AltaPedidoWg {
   ) {
     throw new Error('Datos de envío inválidos para WG');
   }
-  const fecha = Object.fromEntries(
-    fechaMendoza.formatToParts(pedido.fecha).map((p) => [p.type, p.value]),
-  );
   return {
     origen: 'tienda',
     externalId: pedido.externalId,
-    fecha: `${fecha.year}-${fecha.month}-${fecha.day} ${fecha.hour}:${fecha.minute}:${fecha.second}`,
+    fecha: fechaPedidoWg(pedido.fecha),
     factura: pedido.factura ?? 'X',
-    cliente: mapearCliente(pedido.cliente),
+    cliente: mapearClienteWg(pedido.cliente),
     items,
     // Los subtotales ya incluyen el cupón y los ajustes de la tienda.
     descuento: { porcentaje: 0, cupon: cupon || null },

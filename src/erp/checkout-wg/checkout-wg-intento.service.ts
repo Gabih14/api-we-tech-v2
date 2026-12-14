@@ -10,18 +10,21 @@ import { DataSource, EntityManager } from 'typeorm';
 import { mapearPedidoD2Wg } from '../wg/wg-d2.mapper';
 import type { RespuestaD2Wg } from '../wg/wg-d2-contracts';
 import { objetoWg } from '../wg/wg-api-error';
+import type { CotizacionWgV3 } from '../checkout-wg-v3/checkout-wg-v3.types';
 import { CheckoutWgIntento } from './checkout-wg-intento.entity';
 import {
   cotizarCheckoutWg,
   instanteReservaWg,
   normalizarSolicitudCheckoutWg,
 } from './checkout-wg.quote';
+import { congelarPresupuestoWg } from './checkout-wg.presupuesto';
 import type {
   EstadoIntentoCheckoutWg,
   OperacionLocalCheckoutWg,
   ResultadoPreparacionPagoWg,
   SnapshotPreciosCheckoutWg,
   SolicitudIntentoCheckoutWg,
+  SolicitudIntentoPresupuestoWg,
 } from './checkout-wg.types';
 
 function stable(value: unknown): unknown {
@@ -55,18 +58,82 @@ export class CheckoutWgIntentoService {
     raw: SolicitudIntentoCheckoutWg,
     snapshot: SnapshotPreciosCheckoutWg,
   ) {
+    const solicitud = normalizarSolicitudCheckoutWg(raw);
+    return this.guardar(
+      ambito,
+      clave,
+      solicitud,
+      'test-' + randomUUID().replaceAll('-', ''),
+      (now) => cotizarCheckoutWg(solicitud, snapshot, now),
+    );
+  }
+
+  /**
+   * Congela un presupuesto V3 ya revalidado por CheckoutWgV3Service. externalId
+   * deriva de la cotizacion: su UNIQUE impide dos reservas del mismo presupuesto,
+   * aunque lleguen con claves distintas.
+   */
+  async crearDesdePresupuesto(
+    ambito: string,
+    clave: string,
+    solicitud: SolicitudIntentoPresupuestoWg,
+    presupuesto: CotizacionWgV3,
+  ) {
+    const externalId = 'test-' + solicitud.cotizacionId.replaceAll('-', '');
+    return this.guardar(ambito, clave, solicitud, externalId, (now) =>
+      congelarPresupuestoWg(solicitud, presupuesto, externalId, now),
+    );
+  }
+
+  /** Intento ya creado con esta clave y contenido; null si la clave no se uso. */
+  async buscarReplay(
+    ambito: string,
+    clave: string,
+    solicitud: SolicitudIntentoPresupuestoWg,
+  ) {
+    const { key, replay } = this.identidad(ambito, clave, solicitud);
+    const row = await this.back.transaction((manager) =>
+      manager.findOneBy(CheckoutWgIntento, { clave_hash: key }),
+    );
+    if (!row) return null;
+    replay(row);
+    return this.consultar(row.id, ambito);
+  }
+
+  private identidad(
+    ambito: string,
+    clave: string,
+    solicitud: CheckoutWgIntento['solicitud'],
+  ) {
     const scope = this.ambito(ambito);
     if (typeof clave !== 'string' || !/^[A-Za-z0-9._:-]{16,128}$/.test(clave))
       throw new BadRequestException('Clave de intento invalida');
-    const solicitud = normalizarSolicitudCheckoutWg(raw);
-    const fingerprint = hash(solicitud),
-      key = hash(['checkout-wg-v1', scope, clave]);
-    const replay = (row: CheckoutWgIntento) => {
-      if (row.ambito_hash !== scope || row.solicitud_hash !== fingerprint)
-        throw new ConflictException(
-          'La clave del intento ya tiene otro contenido',
-        );
+    const fingerprint = hash(solicitud);
+    return {
+      scope,
+      fingerprint,
+      key: hash(['checkout-wg-v1', scope, clave]),
+      replay: (row: CheckoutWgIntento) => {
+        if (row.ambito_hash !== scope || row.solicitud_hash !== fingerprint)
+          throw new ConflictException(
+            'La clave del intento ya tiene otro contenido',
+          );
+      },
     };
+  }
+
+  private async guardar(
+    ambito: string,
+    clave: string,
+    solicitud: CheckoutWgIntento['solicitud'],
+    externalId: string,
+    cotizar: (now: number) => CheckoutWgIntento['cotizacion'],
+  ) {
+    const { scope, fingerprint, key, replay } = this.identidad(
+      ambito,
+      clave,
+      solicitud,
+    );
     for (let intento = 0; intento < 3; intento++) {
       try {
         return await this.back.transaction(async (manager) => {
@@ -83,13 +150,23 @@ export class CheckoutWgIntentoService {
             replay(row);
             this.expirar(row, now);
           } else {
-            const cotizacion = cotizarCheckoutWg(solicitud, snapshot, now);
+            const usado = await manager.findOneBy(CheckoutWgIntento, {
+              external_id: externalId,
+            });
+            if (usado)
+              throw new ConflictException({
+                code: 'COTIZACION_YA_UTILIZADA',
+                message: 'El presupuesto ya tiene un intento de compra',
+                retryable: false,
+                ...(usado.ambito_hash === scope ? { intentoId: usado.id } : {}),
+              });
+            const cotizacion = cotizar(now);
             row = manager.create(CheckoutWgIntento, {
               id: randomUUID(),
               ambito_hash: scope,
               clave_hash: key,
               solicitud_hash: fingerprint,
-              external_id: 'test-' + randomUUID().replaceAll('-', ''),
+              external_id: externalId,
               estado: 'COTIZADO',
               solicitud,
               cotizacion,

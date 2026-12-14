@@ -1,4 +1,10 @@
 import type {
+  CotizacionWgV3,
+  SolicitudCotizacionWgV3,
+} from '../checkout-wg-v3/checkout-wg-v3.types';
+import type { AltaPedidoWg } from '../wg/wg-contracts';
+import type {
+  ClientePedidoERP,
   PedidoParaERP,
   ResultadoPedidoERP,
 } from '../contracts/pedido-erp';
@@ -29,6 +35,37 @@ export interface CotizacionCheckoutWg {
   totalCentavos: string;
   /** Sin inferir impuestos, descuentos o costos que el contrato no confirma. */
   alcance: 'PRODUCTOS_SIN_AJUSTES';
+}
+/** V2: confirma un presupuesto V3 ya emitido. No admite importes del navegador. */
+export interface SolicitudIntentoPresupuestoWg {
+  version: 2;
+  cotizacionId: string;
+  /** La misma solicitud cotizada; si difiere, la confirmacion se rechaza. */
+  solicitud: SolicitudCotizacionWgV3;
+  /** El documento sale de la solicitud cotizada. */
+  cliente: Omit<ClientePedidoERP, 'documento'>;
+}
+/** Snapshot inmutable: presupuesto aceptado y cuerpo exacto del ALTA. */
+export interface PresupuestoCongeladoWg {
+  alcance: 'PRESUPUESTO_V3';
+  moneda: 'PES';
+  observadoEnMs: string;
+  vigenteHastaMs: string;
+  totalCentavos: string;
+  presupuesto: CotizacionWgV3;
+  alta: AltaPedidoWg;
+}
+/** Unica vista apta para una futura respuesta HTTP: sin datos personales ni tokens. */
+export interface EstadoReservaCheckoutWg {
+  version: 2;
+  intentoId: string;
+  externalId: string;
+  estado: EstadoIntentoCheckoutWg;
+  totalCentavos: string;
+  reserva: { confirmada: boolean; venceEn: string | null };
+  error: ErrorLocalCheckoutWg | null;
+  compraHabilitada: false;
+  puedeCobrar: false;
 }
 export const ESTADOS_INTENTO_CHECKOUT_WG = [
   'COTIZADO',

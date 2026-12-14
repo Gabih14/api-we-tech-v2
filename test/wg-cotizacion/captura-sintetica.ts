@@ -37,17 +37,12 @@ const repuesto = { grupo: 'REPUESTOS' };
 export const capturaSintetica = {
   items: [
     item('TEST-PLA', 'PLA de prueba', '0.0000', { esPadre: true }),
-    item('TEST-PLA-ROJO', 'PLA de prueba rojo. Peso neto: 1 kg', '20000.0000', {
+    item('TEST-PLA-ROJO', 'Marca | PLA | 1kg | Prueba | Rojo', '20000.0000', {
       padre: 'TEST-PLA',
     }),
-    item(
-      'TEST-PLA-NEGRO',
-      'PLA de prueba negro. Peso neto: 1 kg',
-      '20000.5550',
-      {
-        padre: 'TEST-PLA',
-      },
-    ),
+    item('TEST-PLA-NEGRO', 'Marca | PLA | 1kg | Prueba | Negro', '20000.5550', {
+      padre: 'TEST-PLA',
+    }),
     item('TEST-ABS', 'ABS de prueba. Contenido Neto 1 kg', '18000.0000'),
     item('TEST-SIN-MARCA', 'PLA sin atributos. Peso neto: 1 kg', '17000.0000'),
     item('TEST-HOTEND', 'Hotend de prueba. Cont. Neto 250 g', '19.9900', {
@@ -61,7 +56,12 @@ export const capturaSintetica = {
       '3500.0000',
       repuesto,
     ),
-    item('TEST-SIN-PESO', 'Repuesto de prueba 2 kg', '9000.0000', repuesto),
+    item(
+      'TEST-SIN-PESO',
+      'Boquilla de prueba | MK8 | 0.8mm',
+      '9000.0000',
+      repuesto,
+    ),
     item('TEST-OCULTO', 'Oculto. Peso neto: 1 kg', '1000.0000', {
       visible: false,
     }),

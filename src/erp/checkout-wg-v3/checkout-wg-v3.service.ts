@@ -1,4 +1,5 @@
 import {
+  ConflictException,
   Injectable,
   NotFoundException,
   ServiceUnavailableException,
@@ -274,6 +275,31 @@ export class CheckoutWgV3Service {
       cotizacion: current,
       puedeCobrar: false,
     };
+  }
+
+  /**
+   * Presupuesto aceptado, listo para congelar. Recotiza y responde 409 si vencio o
+   * si cambio cualquier condicion; el error incluye el presupuesto nuevo.
+   */
+  async exigirVigente(
+    body: RevalidacionCotizacionWgV3,
+    owner: string,
+  ): Promise<CotizacionWgV3> {
+    const { vigente, diferencias, cotizacion } = await this.revalidate(
+      body,
+      owner,
+    );
+    if (!vigente) {
+      const vencida = diferencias.every((d) => d === 'VENCIMIENTO');
+      throw new ConflictException({
+        code: vencida ? 'COTIZACION_VENCIDA' : 'COTIZACION_MODIFICADA',
+        message: 'El presupuesto ya no es valido. Revisa el nuevo.',
+        retryable: false,
+        diferencias,
+        cotizacion,
+      });
+    }
+    return structuredClone(cotizacion);
   }
 
   private indexCatalog(
