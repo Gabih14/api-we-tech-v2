@@ -55,7 +55,7 @@ describe('DevelopmentRoutesModule', () => {
       .compile();
 
     app = module.createNestApplication();
-    const config = new ConfigService({ API_TOKEN: 'test-api-token' });
+    const config = new ConfigService({ API_TOKEN: 'exposed-general', DASHBOARD_API_TOKEN: 'test-api-token' });
     app.useGlobalGuards(new ApiTokenGuard(app.get(Reflector), config));
     await app.init();
     return request(app.getHttpServer());

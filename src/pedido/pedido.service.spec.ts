@@ -609,6 +609,15 @@ describe('PedidoService recalculo de importes', () => {
     );
   });
 
+  it.each(['online', 'transfer'] as const)('guarda la propiedad con el INSERT NG %s, sin delegarla al body', async metodo_pago => {
+    stkItemRepo.findOne.mockResolvedValue(itemConPrecio('ITEM', '100'));
+    vtaComprobanteService.crearDesdePedido.mockResolvedValue({ tipo: 'FX', comprobante: 'X 1' });
+    const owner = 'a'.repeat(64);
+    await service.crear(dtoBase({ metodo_pago, total: 100, productos: [{ nombre: 'ITEM', cantidad: 1 }] }), owner);
+    expect(createRepo.create).toHaveBeenCalledWith(expect.objectContaining({ consumidor_hash: owner, erp_camino: 'NG' }));
+    expect(createRepo.save).toHaveBeenCalledWith(expect.objectContaining({ consumidor_hash: owner }));
+  });
+
   it('recalcula precio en pesos y redondea normal al peso', async () => {
     stkItemRepo.findOne.mockResolvedValue(itemConPrecio('ITEM-1', '10.01'));
 

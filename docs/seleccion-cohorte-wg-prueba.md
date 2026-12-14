@@ -1,3 +1,7 @@
+> V2 (14/12): el lector WG ya no depende de metadatos NG. Procedimiento y contrato
+> vigentes: [catalogo-wg-v2.md](catalogo-wg-v2.md). Las instrucciones de exportacion
+> o ensamblado hibrido anteriores son historicas; no autorizan extraer NG.
+
 # Selección de cohorte: GET minorista WG PRUEBA
 
 > Confirmación 12/12/2026: autorizada lectura completa MINORISTA paginada; `tienda-prueba` existe

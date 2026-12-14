@@ -1,3 +1,5 @@
+import { TiendaController } from '../tienda/tienda.controller';
+import { TiendaContextService } from '../tienda/tienda-context.service';
 jest.mock('uuid', () => ({ v4: () => 'test-wg-catalogo' }));
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -17,8 +19,9 @@ describe('Catalogo WG en endpoints existentes (HTTP local, sin bases/WG)', () =>
   let app: INestApplication;
   const entorno = { ...process.env };
   const config = new ConfigService({
-    APP_ENV: 'test',
+    APP_ENV: 'test', TIENDA_CONTEXTO_SECRET: 'synthetic-context-secret-only-for-tests',
     WG_LECTURAS_ACTIVAS: 'true',
+    WG_CATALOGO_MAYORISTA_AUTORIZADO: 'true',
     WG_API_ACTIVA: 'false',
     WG_DESPACHO_ACTIVO: 'false',
     ERP_SOLO_LECTURA: 'true',
@@ -38,8 +41,8 @@ describe('Catalogo WG en endpoints existentes (HTTP local, sin bases/WG)', () =>
 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
-      controllers: [StkItemController, PedidoController],
-      providers: [
+      controllers: [StkItemController, PedidoController, TiendaController],
+      providers: [TiendaContextService,
         WgCatalogoService,
         { provide: ConfigService, useValue: config },
         { provide: NgErpOperations, useValue: ng },
@@ -97,11 +100,8 @@ describe('Catalogo WG en endpoints existentes (HTTP local, sin bases/WG)', () =>
   it('mantiene GET catalogo como arreglo compatible con React', async () => {
     await request(app.getHttpServer())
       .get('/stk-item/catalogo?material=PLA')
-      .expect(200, []);
-    expect(ng.leerCatalogo).toHaveBeenCalledWith(
-      expect.objectContaining({ material: 'PLA' }),
-      false,
-    );
+      .expect(200, { fuente: 'WG', productos: [], compraHabilitada: false });
+    expect(ng.leerCatalogo).not.toHaveBeenCalled();
   });
   it('mantiene la autenticacion mayorista: anonimo 401 y cliente no aprobado 403', async () => {
     await request(app.getHttpServer())
@@ -117,7 +117,7 @@ describe('Catalogo WG en endpoints existentes (HTTP local, sin bases/WG)', () =>
     await request(app.getHttpServer())
       .get('/stk-item/catalogo/mayorista')
       .set('Authorization', 'Bearer test-approved')
-      .expect(200, { minimumPurchaseKg: 5, products: [] });
+      .expect(200, { fuente: 'WG', compraHabilitada: false, minimumPurchaseKg: 5, products: [] });
     expect(wg.leerItems).toHaveBeenCalledWith(1, 200, 'MAYORISTA');
   });
   it('con lecturas apagadas devuelve NG sin llamar WG', async () => {
@@ -129,8 +129,11 @@ describe('Catalogo WG en endpoints existentes (HTTP local, sin bases/WG)', () =>
   });
   it('POST pedido no alcanza stock, persistencia ni NAVE en modo catalogo WG', async () => {
     process.env.WG_LECTURAS_ACTIVAS = 'true';
+    const ctx = await request(app.getHttpServer()).post('/tienda/contexto').set('Origin', 'http://localhost:5173').send({}).expect(201);
     const response = await request(app.getHttpServer())
       .post('/pedido')
+      .set('Origin', 'http://localhost:5173').set('X-Tienda-CSRF', ctx.body.csrfToken)
+      .set('Cookie', ctx.headers['set-cookie'][0].split(';')[0])
       .set('Authorization', 'Bearer test-api')
       .send({})
       .expect(503);

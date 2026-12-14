@@ -1,3 +1,7 @@
+> V2 (14/12): el lector WG ya no depende de metadatos NG. Procedimiento y contrato
+> vigentes: [catalogo-wg-v2.md](catalogo-wg-v2.md). Las instrucciones de exportacion
+> o ensamblado hibrido anteriores son historicas; no autorizan extraer NG.
+
 # Catalogo WG de prueba y siguiente checkout minimo
 
 Preparado el 11/12/2026. Cambios locales sin commit, despliegue ni migraciones.

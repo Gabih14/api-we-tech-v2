@@ -27,10 +27,11 @@ const pagina = (items: unknown[], total = items.length, numero = 1) => ({
   total,
   pagina: numero,
   porPagina: 200,
-  items,
+  items: items.map(v => ({ ...(v as Record<string, unknown>), padre: null })),
 });
 const configPrueba = {
   WG_LECTURAS_ACTIVAS: 'true',
+  WG_CATALOGO_MAYORISTA_AUTORIZADO: 'true',
   APP_ENV: 'test',
   WG_API_ACTIVA: 'false',
   WG_DESPACHO_ACTIVO: 'false',
@@ -285,7 +286,7 @@ describe('Catalogo WG: paginas, cache y errores sin respaldo comercial NG', () =
     await service.leer();
     expect(wg.leerItems).toHaveBeenCalledTimes(1);
     expect(wg.leerItems).toHaveBeenCalledWith(1, 200, 'MINORISTA');
-    expect(ng.leerCatalogo).toHaveBeenCalledWith({ color: 'Negro' }, false);
+    expect(ng.leerCatalogo).not.toHaveBeenCalled();
   });
 
   it('solicita MAYORISTA solo cuando corresponde y conserva MINORISTA', async () => {
@@ -432,12 +433,13 @@ describe('Catalogo WG: paginas, cache y errores sin respaldo comercial NG', () =
     await expect(service.leer()).rejects.toMatchObject({ status: 503 });
   });
 
-  it('no entrega stock que vencio mientras esperaba los metadatos locales', async () => {
+  it('no consulta NG aunque sus metadatos fallen o sean lentos', async () => {
     ng.leerCatalogo.mockImplementation(async () => {
       ahora += 30_001;
       return catalogoNg();
     });
-    await expect(service.leer()).rejects.toMatchObject({ status: 503 });
+    await expect(service.leer()).resolves.toBeDefined();
+    expect(ng.leerCatalogo).not.toHaveBeenCalled();
   });
 
   it.each(['production', 'staging', undefined])(

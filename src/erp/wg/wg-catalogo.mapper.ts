@@ -12,7 +12,12 @@ export type ListaCatalogoWg = 'MINORISTA' | 'MAYORISTA';
 export interface PrecioCatalogoWg {
   precio: string;
   moneda: string;
+  fiscal?: Record<string, CampoWg>;
 }
+export type CampoWg = {
+  estado: 'ausente' | 'nulo' | 'invalido' | 'valido';
+  valor?: string | number | boolean | { id: string; nombre: string };
+};
 export interface ItemCatalogoWg {
   id: string;
   padre: string | null;
@@ -21,7 +26,9 @@ export interface ItemCatalogoWg {
   esPadre: boolean;
   discontinuado: boolean;
   disponibleWeb: number;
+  disponibleWebOriginal: string | number;
   precios: Record<string, PrecioCatalogoWg>;
+  campos: Record<string, CampoWg>;
 }
 
 function invalido(): never {
@@ -44,7 +51,13 @@ export function mapearItemCatalogoWg(valor: unknown): ItemCatalogoWg {
     !item.id.trim() ||
     item.id !== item.id.trim() ||
     item.id.length > 256 ||
-    !(item.padre === null || typeof item.padre === 'string') ||
+    !(
+      item.padre === null ||
+      (typeof item.padre === 'string' &&
+        item.padre.trim() === item.padre &&
+        item.padre.length > 0 &&
+        item.padre.length <= 256)
+    ) ||
     typeof item.visible !== 'boolean' ||
     typeof item.esPadre !== 'boolean' ||
     typeof item.discontinuado !== 'boolean' ||
@@ -74,7 +87,16 @@ export function mapearItemCatalogoWg(valor: unknown): ItemCatalogoWg {
       !precio.moneda.trim()
     )
       invalido();
-    salida[lista] = { precio: precio.precio, moneda: precio.moneda };
+    salida[lista] = {
+      precio: precio.precio,
+      moneda: precio.moneda,
+      fiscal: Object.fromEntries(
+        ['ivainc', 'alicuota', 'vigencia'].map((key) => [
+          key,
+          observar(precio, key),
+        ]),
+      ),
+    };
   }
   return {
     id: item.id,
@@ -84,7 +106,24 @@ export function mapearItemCatalogoWg(valor: unknown): ItemCatalogoWg {
     esPadre: item.esPadre,
     discontinuado: item.discontinuado,
     disponibleWeb: Number(stock),
+    disponibleWebOriginal: stock,
     precios: salida,
+    campos: Object.fromEntries(
+      [
+        'grupo',
+        'subgrupo',
+        'familia',
+        'rubro',
+        'grupoWeb',
+        'grupoWebHeredado',
+        'unidad',
+        'barcode',
+        'factorCaja',
+        'usaSeries',
+        'fotos',
+        'modificado',
+      ].map((key) => [key, observar(item, key)]),
+    ),
   };
 }
 
@@ -184,4 +223,35 @@ export function proyectarCatalogoWg(
         : {}),
     };
   });
+}
+
+/** Observacion acotada de campos documentados: tipos no observados no se inventan. */
+export function observar(obj: Record<string, unknown>, key: string): CampoWg {
+  if (!Object.prototype.hasOwnProperty.call(obj, key))
+    return { estado: 'ausente' };
+  const value = obj[key];
+  if (value === null) return { estado: 'nulo' };
+  if (key === 'grupoWeb') {
+    const ref = objetoWg(value);
+    return ref &&
+      typeof ref.id === 'string' &&
+      typeof ref.nombre === 'string' &&
+      ref.id.length <= 256 &&
+      ref.nombre.length <= 256
+      ? { estado: 'valido', valor: { id: ref.id, nombre: ref.nombre } }
+      : { estado: 'invalido' };
+  }
+  if (key === 'fotos')
+    return typeof value === 'number' &&
+      Number.isSafeInteger(value) &&
+      value >= 0
+      ? { estado: 'valido', valor: value }
+      : { estado: 'invalido' };
+  if (key === 'ivainc' || key === 'grupoWebHeredado' || key === 'usaSeries')
+    return typeof value === 'boolean'
+      ? { estado: 'valido', valor: value }
+      : { estado: 'invalido' };
+  return typeof value === 'string' && value.length <= 256
+    ? { estado: 'valido', valor: value }
+    : { estado: 'invalido' };
 }

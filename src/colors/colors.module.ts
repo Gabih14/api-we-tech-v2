@@ -1,3 +1,4 @@
+import { WgCatalogoModule } from '../erp/wg/wg-catalogo.module';
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ColorsController } from './colors.controller';
@@ -14,6 +15,7 @@ import { StkAtributoColorHex } from '../stk-item/entities/stk-atributo-color-hex
 
 @Module({
   imports: [
+    WgCatalogoModule,
     // Se conservan las entidades legacy solo porque ColorGroups aun vive en la BD propia.
     TypeOrmModule.forFeature([Color, ColorGroup], 'back'),
     TypeOrmModule.forFeature([

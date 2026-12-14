@@ -24,7 +24,7 @@ describe('ApiTokenGuard con múltiples tipos de autenticación', () => {
       getClass: () => undefined,
     }) as unknown as ExecutionContext;
 
-  it.each(['api-token', 'dashboard-token'])(
+  it.each(['dashboard-token'])(
     'acepta el token permitido %s',
     (token) => {
       const guard = new ApiTokenGuard(reflector, configService);
@@ -36,7 +36,7 @@ describe('ApiTokenGuard con múltiples tipos de autenticación', () => {
   it('rechaza un token que no pertenece a ningún tipo permitido', () => {
     const guard = new ApiTokenGuard(reflector, configService);
 
-    expect(() => guard.canActivate(contextWithToken('otro-token'))).toThrow(
+    expect(() => guard.canActivate(contextWithToken('api-token'))).toThrow(
       UnauthorizedException,
     );
   });

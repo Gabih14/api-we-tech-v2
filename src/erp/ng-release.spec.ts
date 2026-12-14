@@ -1,3 +1,5 @@
+import { TiendaController } from '../tienda/tienda.controller';
+import { TiendaContextService } from '../tienda/tienda-context.service';
 jest.mock('uuid', () => ({ v4: () => 'test-release' }));
 import { INestApplication } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
@@ -43,10 +45,10 @@ describe('Release NG con los seis flags false (HTTP real, servicios aislados)', 
       .mockResolvedValue({ caminoViejo: true, estado: 'facturado' }),
   };
   const pedidos = {
-    encontrarPorExternalId: jest.fn().mockResolvedValue(local),
+    encontrarPropio: jest.fn().mockResolvedValue(local),
   };
   const config = new ConfigService({
-    READ_API_TOKEN: 'test-read',
+    APP_ENV: 'test', TIENDA_CONTEXTO_SECRET: 'synthetic-context-secret-only-for-tests', READ_API_TOKEN: 'test-read',
     API_TOKEN: 'test-default',
     WRITE_API_TOKEN: 'test-write',
     DASHBOARD_API_TOKEN: 'test-dashboard',
@@ -56,8 +58,8 @@ describe('Release NG con los seis flags false (HTTP real, servicios aislados)', 
   beforeAll(async () => {
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ ttl: 60000, limit: 100 }])],
-      controllers: [PedidoController, PedidoHistoricoController],
-      providers: [
+      controllers: [PedidoController, PedidoHistoricoController, TiendaController],
+      providers: [TiendaContextService,
         { provide: ConfigService, useValue: config },
         { provide: PedidoService, useValue: pedidos },
         {
@@ -92,11 +94,12 @@ describe('Release NG con los seis flags false (HTTP real, servicios aislados)', 
   });
 
   it('consultar el pedido habitual no invoca el endpoint histórico ni WG', async () => {
+    const ctx = await request(app.getHttpServer()).post('/tienda/contexto').set('Origin', 'http://localhost:5173').send({}).expect(201);
     await request(app.getHttpServer())
       .get('/pedido/test-release')
-      .set('Authorization', 'Bearer test-read')
+      .set('Cookie', ctx.headers['set-cookie'][0].split(';')[0])
       .expect(200);
-    expect(pedidos.encontrarPorExternalId).toHaveBeenCalledTimes(1);
+    expect(pedidos.encontrarPropio).toHaveBeenCalledTimes(1);
     expect(repo.findOneBy).not.toHaveBeenCalled();
     expect(wg.consultarPedido).not.toHaveBeenCalled();
   });
@@ -114,7 +117,7 @@ describe('Release NG con los seis flags false (HTTP real, servicios aislados)', 
         '/pedido/test-release/erp-historico',
       );
       if (token) req.set('Authorization', 'Bearer ' + token);
-      await req.expect(401);
+      await req.expect(token === 'test-dashboard' ? 403 : 401);
       expect(repo.findOneBy).not.toHaveBeenCalled();
       expect(wg.consultarPedido).not.toHaveBeenCalled();
     },
@@ -124,7 +127,7 @@ describe('Release NG con los seis flags false (HTTP real, servicios aislados)', 
     await request(app.getHttpServer())
       .get('/pedido/test-release/erp-historico')
       .set('Authorization', 'Bearer test-read')
-      .expect(403);
+      .expect(401);
     expect(repo.findOneBy).not.toHaveBeenCalled();
     expect(wg.consultarPedido).not.toHaveBeenCalled();
     expect(repo.save).not.toHaveBeenCalled();

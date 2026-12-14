@@ -5,6 +5,7 @@ import { ErpWriteGuard } from './erp/erp-write.guard';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { TiendaModule } from './tienda/tienda.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
 
@@ -145,6 +146,7 @@ function getConfiguredRateLimit(
     DeliveryConfigModule,
     SeoModule,
     AuthModule,
+    TiendaModule,
     StkAtributoModule,
     AdminTaxonomiaModule,
     DevelopmentRoutesModule.register(),

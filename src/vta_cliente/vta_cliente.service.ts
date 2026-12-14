@@ -330,47 +330,13 @@ export class VtaClienteService {
   }
 
   async findCheckoutSummary(cuit: string) {
-    const cuitConGuiones = this.formatearNumeroDocumento(cuit) ?? cuit;
-    const select = {
-      id: true,
-      razonSocial: true,
-      email: true,
-      telefono: true,
-      direccion: true,
-      localidad: true,
-      cpa: true,
-      observaciones: true,
-    } as const;
-    const cliente =
-      (await this.repo.findOne({ select, where: { id: cuit } })) ??
-      (await this.repo.findOne({
-        select,
-        where: { id: cuitConGuiones },
-      }));
+    const formateado = this.formatearNumeroDocumento(cuit) ?? cuit;
+    const select = { id: true, razonSocial: true, email: true, telefono: true } as const;
+    const cliente = (await this.repo.findOne({ select, where: { id: cuit } })) ??
+      (await this.repo.findOne({ select, where: { id: formateado } }));
     if (!cliente) return null;
-
-    const direccionLink =
-      (await this.findDireccionLink(cuit)) ??
-      (cuitConGuiones !== cuit
-        ? await this.findDireccionLink(cuitConGuiones)
-        : null);
-    const { calle, numero, ciudad, codigoPostal } =
-      this.separarDireccionCliente(cliente);
-
-    return {
-      razonSocial: cliente.razonSocial,
-      ...this.ocultarContactoCheckout(cliente.email, cliente.telefono),
-      direccionSeparada: { calle, numero, ciudad, codigoPostal },
-      direccionLink: direccionLink
-        ? {
-            link: direccionLink.link,
-            ...(direccionLink.latitud != null && direccionLink.longitud != null
-              ? { pin: { latitud: direccionLink.latitud, longitud: direccionLink.longitud } }
-              : {}),
-          }
-        : null,
-      observaciones: cliente.observaciones,
-    };
+    const hints = this.ocultarContactoCheckout(cliente.email, cliente.telefono);
+    return { razonSocial: cliente.razonSocial, emailHint: hints.email, telefonoHint: hints.telefono };
   }
 
   ocultarContactoCheckout(email: string | null, telefono: string | null) {

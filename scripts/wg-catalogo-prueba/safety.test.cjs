@@ -81,3 +81,11 @@ test('compara precios textuales, moneda, stock y cobertura sin Number monetario'
   assert.equal(safety.comparison(raw, [], 'PES').missingMetadata, 1);
   assert.deepEqual(safety.comparison(raw, [], 'PES').missingMetadataSkus, ['TEST']);
 });
+
+test('V2 compara el contrato WG sin exigir datos NG ni interpretar oculto como stock cero', () => {
+  const raw=[{id:'TEST-V2',visible:false,esPadre:false,discontinuado:false,disponibleWeb:2,precios:{MINORISTA:{precio:'123.4567',moneda:'PES'}}}];
+  const products=[{fuente:'WG',lecturaWg:{compraHabilitada:false},variantes:[{id:'TEST-V2',visible:false,stock:2,disponibilidadConfirmada:true,precioVtaCotizadoMin:'123.4567',comercialWg:{precios:raw[0].precios}}]}];
+  const result=safety.comparison(raw,{fuente:'WG',productos:products},'PES');
+  assert.equal(result.priceErrors,0);assert.equal(result.currencyErrors,0);assert.equal(result.stockDifferences,0);
+  products[0].variantes[0].stock=3;assert.equal(safety.comparison(raw,products,'PES').stockDifferences,1);
+});

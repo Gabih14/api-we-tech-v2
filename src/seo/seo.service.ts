@@ -1,4 +1,4 @@
-import { NgErpOperations } from '../erp/ng-erp-operations';
+import { WgCatalogoService } from '../erp/wg/wg-catalogo.service';
 import { Inject, Injectable, NotFoundException } from '@nestjs/common';
 import {
   CatalogoProducto,
@@ -12,10 +12,10 @@ import { SeoProductDto } from './seo-product.dto';
 
 @Injectable()
 export class SeoService {
-  constructor(@Inject(NgErpOperations) private readonly erp: NgErpOperations) {}
+  constructor(@Inject(WgCatalogoService) private readonly catalogo: WgCatalogoService) {}
 
   async getProducts(): Promise<SeoProductDto[]> {
-    const catalogo = await this.erp.leerCatalogo();
+    const catalogo = await this.catalogo.leer();
 
     return catalogo
       .map((producto) => this.toSeoProduct(producto))

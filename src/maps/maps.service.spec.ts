@@ -19,6 +19,14 @@ describe('MapsService', () => {
     } as unknown as ConfigService);
   });
 
+  it('no expone detalles del proveedor ni URLs con su clave en errores', async () => {
+    mockedAxios.get.mockRejectedValue(new Error('https://maps.invalid/?key=synthetic-private'));
+    const result = await service.getDistanceToDestination('Test', 'Test');
+    expect(result.error).toBeDefined();
+    expect(JSON.stringify(result)).not.toContain('synthetic-private');
+    expect(JSON.stringify(result)).not.toContain('maps.invalid');
+  });
+
   it('rechaza direcciones resueltas solo como zona administrativa', async () => {
     mockedAxios.get.mockResolvedValueOnce({
       data: {

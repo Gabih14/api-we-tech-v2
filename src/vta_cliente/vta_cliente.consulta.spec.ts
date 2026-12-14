@@ -33,7 +33,7 @@ describe('POST /vta-cliente/consulta', () => {
     );
     findDireccionLink.mockReset().mockResolvedValue(null);
     saveDireccionLink.mockReset().mockImplementation(async (entidad) => entidad);
-    const config = new ConfigService({ API_TOKEN: 'token-de-prueba' });
+    const config = new ConfigService({ API_TOKEN: 'exposed-test', DASHBOARD_API_TOKEN: 'token-de-prueba' });
     const module = await Test.createTestingModule({
       imports: [ThrottlerModule.forRoot([{ limit: 300, ttl: 60_000 }])],
       controllers: [VtaClienteController],
@@ -79,19 +79,8 @@ describe('POST /vta-cliente/consulta', () => {
     const response = await consultar('20432802281')
       .expect('Cache-Control', 'no-store')
       .expect(200);
-    expect(response.body).toEqual({
-      razonSocial: 'Comercio Ejemplo',
-      email: 'm***@g***.***',
-      telefono: '****1234',
-      observaciones: 'Entregar por la entrada lateral.',
-      direccionLink: { link },
-      direccionSeparada: {
-        calle: 'Av. Independencia',
-        numero: '123',
-        ciudad: 'Buenos Aires',
-        codigoPostal: '1099',
-      },
-    });
+    expect(response.body).toEqual({ razonSocial: 'Comercio Ejemplo', emailHint: 'm***@g***.***', telefonoHint: '****1234' });
+    expect(findDireccionLink).not.toHaveBeenCalled();
     await consultar('20-43280228-1').expect(200, response.body);
     expect(findOne).toHaveBeenCalledWith({
       where: { id: cliente.id },
@@ -100,10 +89,6 @@ describe('POST /vta-cliente/consulta', () => {
         razonSocial: true,
         email: true,
         telefono: true,
-        direccion: true,
-        localidad: true,
-        cpa: true,
-        observaciones: true,
       },
     });
   });
@@ -117,7 +102,8 @@ describe('POST /vta-cliente/consulta', () => {
 
     const response = await consultar('20432802281').expect(200);
 
-    expect(response.body.direccionLink).toEqual({ link, pin });
+    expect(response.body).not.toHaveProperty('direccionLink');
+    expect(findDireccionLink).not.toHaveBeenCalled();
   });
 
   it('devuelve observaciones nulas cuando el cliente no tiene notas', async () => {
@@ -125,8 +111,8 @@ describe('POST /vta-cliente/consulta', () => {
 
     const response = await consultar('20432802281').expect(200);
 
-    expect(response.body.observaciones).toBeNull();
-    expect(response.body.direccionLink).toBeNull();
+    expect(response.body).not.toHaveProperty('observaciones');
+    expect(response.body).not.toHaveProperty('direccionLink');
   });
 
   it('permite guardar un pin completo por CUIT y rechaza coordenadas fuera de rango', async () => {

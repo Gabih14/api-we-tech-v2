@@ -92,6 +92,7 @@ function assertGrants(rows, database, allowRegistration = false) {
 }
 
 function comparison(raw, products, currency, wholesale = false) {
+  if (products?.fuente === 'WG') products = products.productos;
   if (!Array.isArray(products)) throw new Error('Catalogo backend invalido');
   const rows = new Map(raw.map(item => [item.id, item]));
   const seen = new Set();
@@ -106,6 +107,18 @@ function comparison(raw, products, currency, wholesale = false) {
       if (!remote) {
         result.absentInWG++;
         if (variant.visible || variant.stock !== 0 || variant.precioVtaCotizadoMin !== null) result.priceErrors++;
+        continue;
+      }
+      if (product.fuente === 'WG') {
+        const price = remote.precios?.MINORISTA;
+        const expected = price?.moneda === currency ? price.precio : null;
+        const publicable = remote.visible && !remote.esPadre && !remote.discontinuado && expected !== null && Number(expected) > 0;
+        if (variant.precioVtaCotizadoMin !== expected || variant.visible !== publicable) result.priceErrors++;
+        if (variant.visible) result.visible++;
+        if (variant.comercialWg?.precios?.MINORISTA?.moneda !== price?.moneda) result.currencyErrors++;
+        if (Number(remote.disponibleWeb) !== variant.stock || variant.disponibilidadConfirmada !== true) result.stockDifferences++;
+        if (product.lecturaWg?.compraHabilitada !== false) result.priceErrors++;
+        if (wholesale && variant.wholesalePrice != null && (variant.wholesalePrice !== remote.precios?.MAYORISTA?.precio || remote.precios?.MAYORISTA?.moneda !== currency)) result.priceErrors++;
         continue;
       }
       if (!variant.visible) {

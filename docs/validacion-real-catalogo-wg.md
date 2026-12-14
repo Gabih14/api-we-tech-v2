@@ -1,3 +1,7 @@
+> V2 (14/12): el lector WG ya no depende de metadatos NG. Procedimiento y contrato
+> vigentes: [catalogo-wg-v2.md](catalogo-wg-v2.md). Las instrucciones de exportacion
+> o ensamblado hibrido anteriores son historicas; no autorizan extraer NG.
+
 # Validacion real del catalogo WG — instancia aislada
 
 > Actualización 12/12/2026: Federico confirmó identidad de la llave PRUEBA y autorizó GET completo

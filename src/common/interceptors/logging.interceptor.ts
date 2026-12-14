@@ -12,6 +12,8 @@ export class LoggingInterceptor implements NestInterceptor {
   intercept(context: ExecutionContext, next: CallHandler): Observable<any> {
     const req = context.switchToHttp().getRequest();
     const { method, url, body } = req;
+    // El contexto/CSRF y los datos del consumidor nunca se registran en bruto.
+    if (req.tienda || /^\/(tienda|pedido|maps|vta-cliente\/consulta|cupones)(\/|\?|$)/.test(req.originalUrl ?? url)) return next.handle();
     const requestUrl = req.originalUrl ?? url;
     if (this.shouldIgnoreRequestLog(method, requestUrl)) {
       return next.handle();

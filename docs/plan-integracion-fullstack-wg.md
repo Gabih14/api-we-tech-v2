@@ -740,6 +740,10 @@ La partición Git/lint/prepare.ps1 ya inventariada se retoma al cerrar este plan
 
 ### V1 — Seguridad completa del consumidor
 
+**Implementacion local V1 (14/12):** ver contratos efectivos, SQL manual,
+limites de callbacks y sustitucion coordinada en [seguridad-historicos-d1.md](seguridad-historicos-d1.md).
+El texto del plan conserva su diagnostico inicial; no se ejecutaron publicacion ni rotacion.
+
 - **Backend:** DTO CUIT mínimo; acceso acotado a catálogo/maps/cupones/NG checkout; consulta propia de
   pedido; identidad Clerk/contexto invitado; administración separada. Mantener histórico cerrado.
 - **React:** api.ts/Checkout/CheckoutAdress/PaymentCallback/fetchProducts/EcommerceUserContext según
@@ -752,6 +756,10 @@ La partición Git/lint/prepare.ps1 ya inventariada se retoma al cerrar este plan
   con credencial del browser. Publicación/rotación coordinadas, no ejecutadas ahora.
 
 ### V2 — Catálogo WG usable por React
+
+**Implementacion local V2 (14/12):** contratos y lectores WG independientes de NG,
+preview React y procedimiento GET manual en [catalogo-wg-v2.md](catalogo-wg-v2.md).
+Pendiente evidencia WG real y metadatos no confirmados; compra bloqueada, sin V3.
 
 - **Backend:** cubrir catálogo/facetas/colores/SEO/ficha condicional; completar campos WG descartados,
   caché y límites; preservar mayorista bajo autorización. Sin fuentes NG copiadas por omisión.

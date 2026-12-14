@@ -100,7 +100,7 @@ export class MapsService {
     } catch (err) {
       return {
         error: 'No se pudo obtener la distancia',
-        detail: err.message,
+        detail: 'El proveedor de mapas no pudo resolver la consulta. Intentelo nuevamente.',
       };
     }
   }

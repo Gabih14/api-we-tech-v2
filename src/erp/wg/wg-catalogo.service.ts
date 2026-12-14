@@ -1,3 +1,4 @@
+import { catalogoPublicoWg } from './wg-catalogo-publico';
 import { Injectable, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import type { AtributoFiltros } from '../../stk-item/stk-item.service';
@@ -7,7 +8,6 @@ import { WgApiClient } from './wg-api.client';
 import { objetoWg, WgApiError } from './wg-api-error';
 import {
   mapearItemCatalogoWg,
-  proyectarCatalogoWg,
   type ItemCatalogoWg,
   type ListaCatalogoWg,
 } from './wg-catalogo.mapper';
@@ -15,7 +15,11 @@ import {
 const POR_PAGINA = 200;
 const MAX_PAGINAS = 50;
 const VIGENCIA_MS = 30_000;
-type Snapshot = { hasta: number; items: Map<string, ItemCatalogoWg> };
+type Snapshot = {
+  desde: number;
+  hasta: number;
+  items: Map<string, ItemCatalogoWg>;
+};
 
 @Injectable()
 export class WgCatalogoService {
@@ -38,6 +42,16 @@ export class WgCatalogoService {
       .trim()
       .toLowerCase();
     if (activa === 'false') return this.ng.leerCatalogo(filtros, mayorista);
+    if (
+      mayorista &&
+      this.config.get('WG_CATALOGO_MAYORISTA_AUTORIZADO') !== 'true'
+    ) {
+      throw new ServiceUnavailableException({
+        code: 'ERR_LISTA_WG_PENDIENTE',
+        message: 'Catalogo mayorista de prueba pendiente de autorizacion.',
+        retryable: false,
+      });
+    }
     try {
       // Tambien protege composiciones del modulo fuera de AppModule.
       validateErpConfig(
@@ -56,7 +70,6 @@ export class WgCatalogoService {
       const mayoristas = mayorista
         ? await this.obtener('MAYORISTA')
         : undefined;
-      const metadatos = await this.ng.leerCatalogo(filtros, false);
       const fresco = (
         lista: ListaCatalogoWg,
         esperado: Map<string, ItemCatalogoWg>,
@@ -71,11 +84,18 @@ export class WgCatalogoService {
       ) {
         throw new Error('La instantanea WG vencio durante el armado');
       }
-      return proyectarCatalogoWg(
-        metadatos,
+      const snapshot = this.cache.get('MINORISTA')!;
+      const hasta = Math.min(
+        snapshot.hasta,
+        mayoristas ? this.cache.get('MAYORISTA')!.hasta : snapshot.hasta,
+      );
+      return catalogoPublicoWg(
         minoristas,
         mayoristas,
         this.config.getOrThrow<string>('WG_CATALOGO_MONEDA'),
+        snapshot.desde,
+        hasta,
+        filtros,
       );
     } catch {
       // Nunca exponer el cuerpo WG, credenciales, URL interna o error Axios.
@@ -96,6 +116,61 @@ export class WgCatalogoService {
     }
   }
 
+  async respuesta(filtros: AtributoFiltros = {}) {
+    const productos = await this.leer(filtros);
+    return this.esWg()
+      ? { fuente: 'WG' as const, productos, compraHabilitada: false as const }
+      : productos;
+  }
+
+  esWg(): boolean {
+    return (
+      String(this.config.get('WG_LECTURAS_ACTIVAS', 'false'))
+        .trim()
+        .toLowerCase() !== 'false'
+    );
+  }
+
+  async facetas() {
+    if (!this.esWg()) return this.ng.getFacetasAtributos();
+    const products = await this.leer();
+    const values = [
+      ...new Set(
+        products.map((p) => p.grupoWeb).filter((v): v is string => !!v),
+      ),
+    ];
+    return values.length
+      ? [
+          {
+            clase: 'Grupo Web',
+            valores: values.sort().map((valor) => ({ valor, color: null })),
+          },
+        ]
+      : [];
+  }
+
+  async ficha(id: string) {
+    if (!this.esWg()) {
+      const item = await this.ng.leerItem(id, false);
+      return item ? { id: item.id, idPadre: item.idPadre ?? null } : null;
+    }
+    const products = await this.leer();
+    const variant = products
+      .flatMap((p) => p.variantes)
+      .find((v) => v.id === id);
+    return variant
+      ? {
+          id: variant.id,
+          idPadre: (variant as { idPadre?: string | null }).idPadre ?? null,
+        }
+      : null;
+  }
+
+  async colores() {
+    await this.leer();
+    return [];
+  }
+
   private obtener(
     lista: ListaCatalogoWg,
   ): Promise<Map<string, ItemCatalogoWg>> {
@@ -113,7 +188,11 @@ export class WgCatalogoService {
       .then((items) => {
         if (Date.now() - iniciado >= VIGENCIA_MS)
           throw new Error('Lectura WG demasiado antigua');
-        this.cache.set(lista, { items, hasta: iniciado + VIGENCIA_MS });
+        this.cache.set(lista, {
+          items,
+          desde: iniciado,
+          hasta: iniciado + VIGENCIA_MS,
+        });
         return items;
       })
       .catch((error) => {

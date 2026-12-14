@@ -36,7 +36,6 @@ describe('Historico HTTP cerrado hasta disponer de autorizacion administrativa',
     ['anonima', undefined],
     ['token incorrecto', 'Bearer test-invalid'],
     ['token general', 'Bearer test-general'],
-    ['token dashboard compartido', 'Bearer test-dashboard'],
     ['token de escritura', 'Bearer test-write'],
     ['token NAVE', 'Bearer test-nave'],
     [
@@ -56,11 +55,9 @@ describe('Historico HTTP cerrado hasta disponer de autorizacion administrativa',
     const response = await request(app.getHttpServer())
       .get('/pedido/test-known-other-customer/erp-historico')
       .set('Authorization', 'Bearer test-public-vite-read')
-      .expect(403);
-    expect(response.body).toEqual({
-      code: 'ERR_HISTORICO_DESHABILITADO',
-      message: 'La consulta de historicos esta temporalmente deshabilitada.',
-    });
+      .expect(401);
+    expect(response.body).not.toHaveProperty('pedido');
+
   });
 
   it('no revela existencia ni titularidad al cambiar un identificador conocido', async () => {
@@ -72,7 +69,7 @@ describe('Historico HTTP cerrado hasta disponer de autorizacion administrativa',
           .set('Authorization', 'Bearer test-public-vite-read')
           .set('X-User-Id', 'test-owner')
           .set('X-Role', 'admin')
-          .expect(403),
+          .expect(401),
       );
     }
     expect(responses[1].body).toEqual(responses[0].body);
@@ -86,10 +83,16 @@ describe('Historico HTTP cerrado hasta disponer de autorizacion administrativa',
       await request(app.getHttpServer())
         .get('/pedido/test-known/erp-historico')
         .set('Authorization', 'Bearer test-public-vite-read')
-        .expect(403);
+        .expect(401);
     } finally {
       config.set('DASHBOARD_API_TOKEN', anterior);
     }
+  });
+
+  it('mantiene cerrado el historico para la credencial administrativa independiente', async () => {
+    const res = await request(app.getHttpServer()).get('/pedido/test-known/erp-historico')
+      .set('Authorization', 'Bearer test-dashboard').expect(403);
+    expect(res.body.code).toBe('ERR_HISTORICO_DESHABILITADO');
   });
 
   it('el handler tampoco delega si se invoca directamente', () => {

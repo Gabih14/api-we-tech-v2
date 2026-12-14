@@ -126,6 +126,7 @@ export class PedidoService {
   // 🧾 Crear pedido e intención de pago
   async crear(
     dto: CreatePedidoDto,
+    propietario?: string,
   ): Promise<{ pedido: Pedido; naveUrl: string }> {
     exigirComprasHabilitadas();
     if (!dto.productos || dto.productos.length === 0) {
@@ -448,6 +449,7 @@ export class PedidoService {
     const direccionLink = this.normalizarDireccionLink(dto);
 
     const pedido = this.pedidoRepo.create({
+      ...(propietario ? { consumidor_hash: propietario } : {}),
       cliente_cuit: dto.cliente_cuit,
       cliente_nombre: dto.cliente_nombre,
       cliente_mail: dto.email,
@@ -537,10 +539,7 @@ export class PedidoService {
             'Fallo al generar el comprobante',
           );
         } catch (e) {
-          console.error(
-            'Error liberando reservas por fallo del comprobante:',
-            e instanceof Error ? e.message : e,
-          );
+          console.error('Error liberando reservas por fallo del comprobante:');
         }
         pedidoGuardado.estado = 'CANCELADO';
         pedidoGuardado.motivo_cancelacion = 'Fallo al generar el comprobante';
@@ -551,7 +550,7 @@ export class PedidoService {
       try {
         await this.notificarTransferenciaPendiente(pedidoGuardado);
       } catch (e) {
-        console.error('mail transferencia pendiente', e);
+        console.error('mail transferencia pendiente');
       }
 
       // WhatsApp desactivado temporalmente. Reactivar si se quiere volver a notificar por este canal.
@@ -569,7 +568,7 @@ export class PedidoService {
           );
         await this.telegramService.enviarMensaje(msg);
       } catch (e) {
-        console.error('telegram transferencia pendiente', e);
+        console.error('telegram transferencia pendiente');
       }
 
       const callbackUrl = `https://shop.wetech.ar/checkout/callback?payment_id=${externalId}`;
@@ -625,10 +624,7 @@ export class PedidoService {
           'Fallo al generar la intencion de pago',
         );
       } catch (e) {
-        console.error(
-          'Error liberando reservas por fallo de Nave:',
-          e instanceof Error ? e.message : e,
-        );
+        console.error('Error liberando reservas por fallo de Nave:');
       }
       pedidoGuardado.estado = 'CANCELADO';
       pedidoGuardado.motivo_cancelacion =
@@ -686,9 +682,7 @@ export class PedidoService {
       });
     } catch (error) {
       this.logger.warn(
-        `No se pudo guardar el link de direccion del cliente ${dto.cliente_cuit}: ${
-          error instanceof Error ? error.message : String(error)
-        }`,
+        'No se pudo guardar el link de direccion del cliente',
       );
     }
   }
@@ -713,8 +707,8 @@ export class PedidoService {
     const callbackBase = this.configService.get<string>('CALLBACK_URL');
 
     console.log('💳 Generando intención de pago...');
-    console.log('POS ID:', pos_id);
-    console.log('Payment URL:', paymentUrl);
+    console.log('POS ID:');
+    console.log('Payment URL:');
 
     if (!pos_id || !paymentUrl) {
       throw new InternalServerErrorException(
@@ -727,8 +721,8 @@ export class PedidoService {
     const docNumber =
       rawCuit.length === 11 ? rawCuit.slice(2, -1) : rawCuit.slice(0, 8);
 
-    console.log('📋 CUIT original:', dto.cliente_cuit);
-    console.log('📋 DNI extraído:', docNumber);
+    console.log('📋 CUIT original:');
+    console.log('📋 DNI extraído:');
 
     // 🔧 Validar billing_address y usar valores por defecto si están vacíos
     const billingAddress = {
@@ -740,7 +734,7 @@ export class PedidoService {
       zipcode: dto.billing_address?.postal_code || dto.codigo_postal || '0000',
     };
 
-    console.log('📍 Billing address procesado:', billingAddress);
+    console.log('📍 Billing address procesado:');
 
     const body = {
       external_payment_id: dto.external_id,
@@ -773,7 +767,7 @@ export class PedidoService {
       duration_time: 3000,
     };
 
-    console.log('📦 Body completo a enviar:', JSON.stringify(body, null, 2));
+    console.log('📦 Body completo a enviar:');
 
     let response: Response;
     try {
@@ -785,13 +779,9 @@ export class PedidoService {
         },
         body: JSON.stringify(body),
       });
-      console.log(
-        '📡 Respuesta de Nave (intención de pago):',
-        response.status,
-        response.statusText,
-      );
+      console.log('📡 Respuesta de Nave (intención de pago):');
     } catch (error: any) {
-      console.error('❌ Error de red al conectar con Nave:', error.message);
+      console.error('❌ Error de red al conectar con Nave:');
       throw new HttpException(
         {
           code: 'ERR_NAVE_UNAVAILABLE',
@@ -805,10 +795,7 @@ export class PedidoService {
     let result: any;
     try {
       result = await response.json();
-      console.log(
-        '📦 Respuesta completa de Nave:',
-        JSON.stringify(result, null, 2),
-      );
+      console.log('📦 Respuesta completa de Nave:');
     } catch {
       console.error('❌ Respuesta no es JSON válido');
       throw new HttpException(
@@ -823,17 +810,13 @@ export class PedidoService {
     }
 
     if (!response.ok) {
-      console.error('❌ Error de Nave:', {
-        status: response.status,
-        body: result,
-      });
+      console.error('❌ Error de Nave:');
 
       throw new HttpException(
         {
           code: 'ERR_NAVE_BAD_RESPONSE',
           message: 'No pudimos procesar el pago. Intenta nuevamente.',
           retryable: true,
-          details: result,
         },
         HttpStatus.BAD_GATEWAY,
       );
@@ -841,7 +824,7 @@ export class PedidoService {
 
     const url = result?.redirect_to || result?.checkout_url;
     if (!url) {
-      console.error('❌ No se encontró URL de redirección en:', result);
+      console.error('❌ No se encontró URL de redirección en:');
       throw new HttpException(
         {
           code: 'ERR_NAVE_NO_URL',
@@ -876,13 +859,9 @@ export class PedidoService {
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ client_id, client_secret, audience }),
       });
-      console.log(
-        '📡 Respuesta de Nave Auth:',
-        response.status,
-        response.statusText,
-      );
+      console.log('📡 Respuesta de Nave Auth:');
     } catch (error: any) {
-      console.error('❌ Error de red al autenticar:', error.message);
+      console.error('❌ Error de red al autenticar:');
       throw new HttpException(
         {
           code: 'ERR_NAVE_AUTH_UNAVAILABLE',
@@ -943,24 +922,17 @@ export class PedidoService {
 
     // ✅ VALIDACIÓN: Si no existe el pedido, rechazar la notificación
     if (!pedido) {
-      console.error(
-        `❌ Pedido con ID ${external_payment_id} no encontrado en esta base de datos.`,
-      );
+      console.error('Pedido: evento de procesamiento');
       throw new NotFoundException(
         `Pedido ${external_payment_id} no encontrado. Posiblemente fue creado en otro ambiente.`,
       );
     }
 
-    console.log('Pedido encontrado para notificación:', {
-      external_id: pedido.external_id,
-      estado: pedido.estado,
-    });
+    console.log('Pedido encontrado para notificación:');
 
     // 🚫 Bloquear webhooks para pagos por transferencia
     if (pedido.metodo_pago === 'transfer') {
-      console.warn(
-        `⚠️ Webhook recibido para pedido de transferencia ${pedido.external_id}. Las transferencias no deben procesarse por webhook.`,
-      );
+      console.warn('Pedido: evento de procesamiento');
       return {
         message: `Pedido ${pedido.external_id} es de tipo transferencia y no se procesa por webhook`,
         estado: pedido.estado,
@@ -970,9 +942,7 @@ export class PedidoService {
     // Idempotencia: si ya fue procesado, no repetir
     const esWg = pedido.erp_camino === 'WG';
     if (!esWg && pedido.estado !== 'PENDIENTE' && pedido.estado !== 'CANCELADO') {
-      console.log(
-        `ℹ Pedido ${pedido.external_id} ya procesado (${pedido.estado}).`,
-      );
+      console.log('Pedido: evento de procesamiento');
       return {
         message: `Pedido ya procesado con estado: ${pedido.estado}`,
         estado: pedido.estado,
@@ -993,17 +963,14 @@ export class PedidoService {
     if (esWg && !resp.ok) {
       throw new HttpException('Nave no confirmó la verificación del pago', HttpStatus.BAD_GATEWAY);
     }
-    if (!esWg) console.log('📡 Verificando estado de pago en Nave...', payment_check_url);
+    if (!esWg) console.log('📡 Verificando estado de pago en Nave...');
     const contentType = resp.headers.get('content-type') || '';
     let pago: any = null;
     if (contentType.includes('application/json')) {
       try {
         pago = await resp.json();
       } catch (error: any) {
-        console.error(
-          '❌ Error parseando JSON de verificación de pago:',
-          esWg ? 'respuesta inválida' : error?.message || error,
-        );
+        console.error('❌ Error parseando JSON de verificación de pago:');
         throw new HttpException(
           {
             code: 'ERR_NAVE_PAYMENT_CHECK_INVALID_JSON',
@@ -1016,11 +983,7 @@ export class PedidoService {
       }
     } else {
       const raw = await resp.text();
-      console.error('❌ Verificación de pago no retornó JSON:', {
-        status: resp.status,
-        contentType,
-        body: esWg ? undefined : raw?.slice(0, 500),
-      });
+      console.error('❌ Verificación de pago no retornó JSON:');
       throw new HttpException(
         {
           code: 'ERR_NAVE_PAYMENT_CHECK_NOT_JSON',
@@ -1042,10 +1005,7 @@ export class PedidoService {
       }
       return { message: 'Notificación WG procesada', estado: pedido.estado };
     }
-    console.log('Estado de pago Nave obtenido:', {
-      payment_id: payment?.id,
-      estado,
-    });
+    console.log('Estado de pago Nave obtenido:');
 
     let stockAprobacionParaLog: StockConfirmado[] = [];
 
@@ -1083,9 +1043,7 @@ export class PedidoService {
 
         try {
           if (pedido.estado === 'CANCELADO') {
-            console.log(
-              `🔄 Pedido ${pedido.external_id} estaba CANCELADO. Re-reservando stock...`,
-            );
+            console.log('Pedido: evento de procesamiento');
             const nuevasReservas = await erp.crearPedido(
               pedido.productos.map((producto) => ({
                 item: producto.nombre,
@@ -1129,15 +1087,9 @@ export class PedidoService {
             };
             pedido.comprobante_tipo = comp.tipo;
             pedido.comprobante_numero = comp.comprobante;
-            console.log(
-              `🧾 Comprobante generado para pedido ${pedido.external_id}:`,
-              comprobanteCreado,
-            );
+            console.log('Pedido: evento de procesamiento');
           } catch (err) {
-            console.error(
-              `❌ Error al generar comprobante para pedido ${pedido.external_id}:`,
-              err,
-            );
+            console.error('Pedido: evento de procesamiento');
             throw err; // crítico => reintento Nave
           }
 
@@ -1147,15 +1099,9 @@ export class PedidoService {
               comprobanteCreado.comprobante,
               { ...cobroNave, puntoVenta: '00001' },
             );
-            console.log(
-              `💰 Cobro generado OK para comprobante:`,
-              comprobanteCreado,
-            );
+            console.log('Pedido: evento de procesamiento');
           } catch (err) {
-            console.error(
-              `❌ Error al generar cobro automático para pedido ${pedido.external_id}:`,
-              err,
-            );
+            console.error('Pedido: evento de procesamiento');
             throw err; // crítico => reintento Nave
           }
         } catch (err) {
@@ -1168,10 +1114,7 @@ export class PedidoService {
                 pedido.stock_reserva_id ?? undefined,
               );
             } catch (rollbackError) {
-              console.error(
-                'Error restaurando compromisos confirmados:',
-                rollbackError,
-              );
+              console.error('Error restaurando compromisos confirmados:');
             }
           }
           if (reservaReactivada) {
@@ -1186,10 +1129,7 @@ export class PedidoService {
                 'Fallo al reactivar una reserva cancelada',
               );
             } catch (rollbackError) {
-              console.error(
-                'Error liberando la reserva reactivada:',
-                rollbackError,
-              );
+              console.error('Error liberando la reserva reactivada:');
             }
           }
           throw err;
@@ -1199,7 +1139,7 @@ export class PedidoService {
         try {
           await this.notificarSecretaria(pedido);
         } catch (e) {
-          console.error('mail', e);
+          console.error('mail');
         }
         // WhatsApp desactivado temporalmente. Reactivar si se quiere volver a notificar por este canal.
         // try {
@@ -1211,7 +1151,7 @@ export class PedidoService {
           const msg = this.whatsappService.formatearMensajePedido(pedido);
           await this.telegramService.enviarMensaje(msg);
         } catch (e) {
-          console.error('telegram', e);
+          console.error('telegram');
         }
 
         if (pedido.delivery_method === 'shipping') {
@@ -1226,7 +1166,7 @@ export class PedidoService {
           try {
             await this.enviarPedidoADeliveryTelegram(pedido);
           } catch (e) {
-            console.error('delivery telegram', e);
+            console.error('delivery telegram');
           }
         }
 
@@ -1257,14 +1197,12 @@ export class PedidoService {
             'Pago rechazado o cancelado',
           );
         } catch (e) {
-          console.error('mail cancelacion cliente', e);
+          console.error('mail cancelacion cliente');
         }
         break;
 
       default:
-        console.log(
-          `ℹ Estado ${estado} no requiere acción, manteniendo PENDIENTE`,
-        );
+        console.log('Pedido: evento de procesamiento');
         break;
     }
 
@@ -1351,6 +1289,14 @@ export class PedidoService {
   async encontrarPorExternalId(externalId: string): Promise<Pedido | null> {
     return this.pedidoRepo.findOne({
       where: { external_id: externalId },
+      relations: ['productos'],
+    });
+  }
+
+  async encontrarPropio(externalId: string, propietario: string): Promise<Pedido | null> {
+    if (!/^[a-f0-9]{64}$/.test(propietario ?? '')) return null;
+    return this.pedidoRepo.findOne({
+      where: { external_id: externalId, consumidor_hash: propietario },
       relations: ['productos'],
     });
   }
@@ -1491,7 +1437,7 @@ export class PedidoService {
     try {
       await this.notificarCancelacionCliente(pedidoCancelado, motivo);
     } catch (e) {
-      console.error('mail cancelacion cliente', e);
+      console.error('mail cancelacion cliente');
     }
 
     return pedidoCancelado;
@@ -1976,7 +1922,7 @@ export class PedidoService {
     try {
       await this.notificarSecretaria(pedido);
     } catch (e) {
-      console.error('mail', e);
+      console.error('mail');
     }
     // WhatsApp desactivado temporalmente. Reactivar si se quiere volver a notificar por este canal.
     // try {
@@ -1988,7 +1934,7 @@ export class PedidoService {
       const msg = this.whatsappService.formatearMensajePedido(pedido);
       await this.telegramService.enviarMensaje(msg);
     } catch (e) {
-      console.error('telegram', e);
+      console.error('telegram');
     }
 
     if (pedido.delivery_method === 'shipping') {
@@ -2003,7 +1949,7 @@ export class PedidoService {
       try {
         await this.enviarPedidoADeliveryTelegram(pedido);
       } catch (e) {
-        console.error('delivery telegram', e);
+        console.error('delivery telegram');
       }
     }
   }
@@ -2030,7 +1976,7 @@ export class PedidoService {
 
     const cancelado = await this.cancelarPedidoPendiente(externalId, motivo);
 
-    console.log(`✅ Pedido transferencia ${externalId} rechazado manualmente`);
+    console.log('Pedido: evento de procesamiento');
 
     return cancelado;
   }
@@ -2068,10 +2014,7 @@ export class PedidoService {
         pedido_id: pedido.id,
       });
     } catch (e) {
-      console.error(
-        `Error registrando uso de cupon para pedido ${pedido.external_id}:`,
-        e instanceof Error ? e.message : e,
-      );
+      console.error('Pedido: evento de procesamiento');
     }
   }
 
@@ -3096,9 +3039,7 @@ export class PedidoService {
         htmlCliente,
       );
     } else {
-      console.warn(
-        `No se encontro email de cliente para pedido ${pedido.external_id}`,
-      );
+      console.warn('Pedido: evento de procesamiento');
     }
 
     if (!secretariaEmail) {
@@ -3253,9 +3194,7 @@ export class PedidoService {
   private async notificarCancelacionCliente(pedido: Pedido, motivo: string) {
     const clienteEmail = pedido.cliente_mail;
     if (!clienteEmail) {
-      console.warn(
-        `No se encontro email de cliente para pedido cancelado ${pedido.external_id}`,
-      );
+      console.warn('Pedido: evento de procesamiento');
       return;
     }
 

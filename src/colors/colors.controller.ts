@@ -1,3 +1,4 @@
+import { WgCatalogoService } from '../erp/wg/wg-catalogo.service';
 import {
   Body,
   Controller,
@@ -26,7 +27,7 @@ import { AuthType } from '../common/decorators/auth-type.decorator';
 
 @Controller('colors')
 export class ColorsController {
-  constructor(private readonly colorsService: ColorsService) {}
+  constructor(private readonly colorsService: ColorsService, private readonly catalogo: WgCatalogoService) {}
 
   @Post()
   @AuthType('write')
@@ -36,8 +37,9 @@ export class ColorsController {
   }
 
   @Get()
-  @AuthType('read')
+  @AuthType('public')
   async findAll(): Promise<ColorResponse[]> {
+    if (this.catalogo.esWg()) return this.catalogo.colores();
     return this.colorsService.findAll();
   }
 
