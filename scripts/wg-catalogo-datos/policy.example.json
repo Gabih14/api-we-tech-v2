@@ -1,0 +1,14 @@
+{
+  "exportApproved": false,
+  "commercialTextReviewedNoPersonalData": false,
+  "skus": ["REEMPLAZAR_SKU_WG_REAL"],
+  "attributeClasses": ["Marca", "Material", "Línea", "Origen", "Peso Neto", "Colores", "Grupo Web", "Sub-línea", "Nivel de Dificultad", "Apto Alimentos"],
+  "includeColorExtras": false,
+  "colorAttributeIds": [],
+  "imageHosts": [],
+  "images": {},
+  "sourceIdentities": {
+    "erp": {"hostname": "REEMPLAZAR_HOSTNAME_ERP", "serverId": null, "versionPrefix": "5.5."},
+    "back": null
+  }
+}

@@ -32,6 +32,6 @@ import { WgErpAdapter } from './wg/wg-erp.adapter';
     WgErpAdapter,
     { provide: AdaptadorERP, useExisting: NgErpOperations },
   ],
-  exports: [AdaptadorERP, NgErpOperations, ErpResolver, WgErpAdapter],
+  exports: [AdaptadorERP, NgErpOperations, ErpResolver, WgErpAdapter, WgApiClient],
 })
 export class ErpModule {}

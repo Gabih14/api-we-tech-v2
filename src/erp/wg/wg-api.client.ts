@@ -79,6 +79,31 @@ export class WgApiClient {
     return this.solicitar('GET', ruta);
   }
 
+  leerItems(
+    pagina: number,
+    porPagina: number,
+    lista: 'MINORISTA' | 'MAYORISTA',
+  ) {
+    if (
+      !Number.isSafeInteger(pagina) ||
+      pagina < 1 ||
+      !Number.isSafeInteger(porPagina) ||
+      porPagina < 1 ||
+      porPagina > 200 ||
+      !['MINORISTA', 'MAYORISTA'].includes(lista)
+    )
+      throw new Error('Consulta de catalogo WG invalida');
+    // Sin desde: los cambios de stock no actualizan ese marcador.
+    return this.solicitar(
+      'GET',
+      `items?${new URLSearchParams({
+        lista,
+        pagina: String(pagina),
+        porPagina: String(porPagina),
+      })}`,
+    );
+  }
+
   private conectar() {
     if (this.#conexion) return this.#conexion;
     try {

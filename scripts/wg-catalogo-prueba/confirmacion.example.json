@@ -1,0 +1,23 @@
+{
+  "environment": "PRUEBA",
+  "confirmedByWG": false,
+  "expiresAt": "REEMPLAZAR_ISO_FUTURO_MAXIMO_7_DIAS_ANTES_DEL_CORTE",
+  "databases": {
+    "erp": {
+      "connectionHost": "REEMPLAZAR_HOST_COPIA_ERP",
+      "hostname": "REEMPLAZAR_HOSTNAME_MYSQL_COPIA",
+      "serverId": "REEMPLAZAR_SERVER_ID_COPIA",
+      "port": 3306,
+      "database": "REEMPLAZAR_BASE_COPIA_ERP",
+      "account": "REEMPLAZAR_CURRENT_USER_COPIA"
+    },
+    "back": {
+      "connectionHost": "REEMPLAZAR_HOST_COPIA_BACK",
+      "hostname": "REEMPLAZAR_HOSTNAME_MYSQL_COPIA",
+      "serverId": "REEMPLAZAR_SERVER_ID_COPIA",
+      "port": 3306,
+      "database": "REEMPLAZAR_BASE_COPIA_BACK",
+      "account": "REEMPLAZAR_CURRENT_USER_COPIA"
+    }
+  }
+}

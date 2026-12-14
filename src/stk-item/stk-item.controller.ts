@@ -12,6 +12,7 @@ import { NgErpOperations } from '../erp/ng-erp-operations';
 import { AuthType } from '../common/decorators/auth-type.decorator';
 import { ClerkAuthGuard } from '../auth/clerk-auth.guard';
 import { MayoristaGuard } from '../ecommerce-usuarios/mayorista.guard';
+import { WgCatalogoService } from '../erp/wg/wg-catalogo.service';
 
 @Controller('stk-item')
 export class StkItemController {
@@ -19,6 +20,7 @@ export class StkItemController {
     @Inject(NgErpOperations)
     private readonly erp: NgErpOperations,
     private readonly config: ConfigService,
+    private readonly catalogo: WgCatalogoService,
   ) {}
 
   @Get()
@@ -66,7 +68,7 @@ export class StkItemController {
     @Query('marca') marca?: string,
     @Query('color') color?: string,
   ) {
-    return this.erp.leerCatalogo({
+    return this.catalogo.leer({
       material,
       submaterial,
       sublinea,
@@ -100,7 +102,7 @@ export class StkItemController {
 
     return {
       minimumPurchaseKg,
-      products: await this.erp.leerCatalogo(
+      products: await this.catalogo.leer(
         {
           material,
           submaterial,

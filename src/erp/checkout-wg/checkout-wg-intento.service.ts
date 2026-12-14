@@ -1,0 +1,419 @@
+import {
+  BadRequestException,
+  ConflictException,
+  Injectable,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectDataSource } from '@nestjs/typeorm';
+import { createHash, randomUUID } from 'node:crypto';
+import { DataSource, EntityManager } from 'typeorm';
+import { mapearPedidoD2Wg } from '../wg/wg-d2.mapper';
+import type { RespuestaD2Wg } from '../wg/wg-d2-contracts';
+import { objetoWg } from '../wg/wg-api-error';
+import { CheckoutWgIntento } from './checkout-wg-intento.entity';
+import {
+  cotizarCheckoutWg,
+  instanteReservaWg,
+  normalizarSolicitudCheckoutWg,
+} from './checkout-wg.quote';
+import type {
+  EstadoIntentoCheckoutWg,
+  OperacionLocalCheckoutWg,
+  ResultadoPreparacionPagoWg,
+  SnapshotPreciosCheckoutWg,
+  SolicitudIntentoCheckoutWg,
+} from './checkout-wg.types';
+
+function stable(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(stable);
+  if (value && typeof value === 'object')
+    return Object.fromEntries(
+      Object.keys(value)
+        .sort()
+        .filter((k) => value[k] !== undefined)
+        .map((k) => [k, stable(value[k])]),
+    );
+  return value;
+}
+const hash = (value: unknown) =>
+  createHash('sha256')
+    .update(JSON.stringify(stable(value)))
+    .digest('hex');
+const conflicto = (): never => {
+  throw new ConflictException('Transicion de checkout WG no permitida');
+};
+const LEASE_MS = 30000;
+
+/** Preparacion interna aislada. NO HTTP, NO Pedido/NG/outbox, NO providers en AppModule. */
+@Injectable()
+export class CheckoutWgIntentoService {
+  constructor(@InjectDataSource('back') private readonly back: DataSource) {}
+
+  async crear(
+    ambito: string,
+    clave: string,
+    raw: SolicitudIntentoCheckoutWg,
+    snapshot: SnapshotPreciosCheckoutWg,
+  ) {
+    const scope = this.ambito(ambito);
+    if (typeof clave !== 'string' || !/^[A-Za-z0-9._:-]{16,128}$/.test(clave))
+      throw new BadRequestException('Clave de intento invalida');
+    const solicitud = normalizarSolicitudCheckoutWg(raw);
+    const fingerprint = hash(solicitud),
+      key = hash(['checkout-wg-v1', scope, clave]);
+    const replay = (row: CheckoutWgIntento) => {
+      if (row.ambito_hash !== scope || row.solicitud_hash !== fingerprint)
+        throw new ConflictException(
+          'La clave del intento ya tiene otro contenido',
+        );
+    };
+    for (let intento = 0; intento < 3; intento++) {
+      try {
+        return await this.back.transaction(async (manager) => {
+          let row = await manager.findOneBy(CheckoutWgIntento, {
+            clave_hash: key,
+          });
+          const now = await this.ahora(manager);
+          if (row) {
+            // Volver a leer bajo lock antes de expirar o devolver estado.
+            row = await manager.findOneOrFail(CheckoutWgIntento, {
+              where: { id: row.id, ambito_hash: scope },
+              lock: { mode: 'pessimistic_write' },
+            });
+            replay(row);
+            this.expirar(row, now);
+          } else {
+            const cotizacion = cotizarCheckoutWg(solicitud, snapshot, now);
+            row = manager.create(CheckoutWgIntento, {
+              id: randomUUID(),
+              ambito_hash: scope,
+              clave_hash: key,
+              solicitud_hash: fingerprint,
+              external_id: 'test-' + randomUUID().replaceAll('-', ''),
+              estado: 'COTIZADO',
+              solicitud,
+              cotizacion,
+              total_centavos: cotizacion.totalCentavos,
+              reserva: null,
+              pago: null,
+              error: null,
+              creado_ms: String(now),
+              actualizado_ms: String(now),
+            });
+          }
+          row.actualizado_ms = String(now);
+          await manager.save(CheckoutWgIntento, row);
+          return this.vista(row);
+        });
+      } catch (error) {
+        const code = (error as { code?: string }).code;
+        // Reintentos exclusivamente locales, sin efectos remotos; UNIQUE arbitra inserciones concurrentes.
+        if (
+          intento < 2 &&
+          ['ER_DUP_ENTRY', 'ER_LOCK_DEADLOCK', 'ER_LOCK_WAIT_TIMEOUT'].includes(
+            code ?? '',
+          )
+        )
+          continue;
+        throw error;
+      }
+    }
+    return conflicto();
+  }
+
+  consultar(id: string, ambito: string) {
+    return this.operar(id, ambito, () => undefined);
+  }
+  iniciarReserva(id: string, ambito: string) {
+    return this.reclamar(id, ambito, 'reserva', false);
+  }
+  iniciarConciliacionReserva(id: string, ambito: string) {
+    return this.reclamar(id, ambito, 'reserva', true);
+  }
+  iniciarPreparacionPago(id: string, ambito: string) {
+    return this.reclamar(id, ambito, 'pago', false);
+  }
+  iniciarConciliacionPago(id: string, ambito: string) {
+    return this.reclamar(id, ambito, 'pago', true);
+  }
+
+  /** Registra evidencia del futuro adaptador. No envía ALTA ni consulta WG. */
+  registrarReserva(
+    id: string,
+    ambito: string,
+    token: string,
+    respuesta: RespuestaD2Wg,
+  ) {
+    return this.operar(id, ambito, (row, now) => {
+      const op = row.reserva;
+      if (!this.aceptar(op, token, respuesta)) return;
+      if (!['RESERVANDO', 'RESERVA_INCIERTA'].includes(row.estado)) conflicto();
+      op!.resultadoHash = hash(respuesta);
+      op!.leaseHastaMs = '0';
+      const body = objetoWg(respuesta.cuerpo),
+        detail = objetoWg(body?.detalle);
+      if (respuesta.status !== 200) {
+        const rechazo =
+          respuesta.status === 422 &&
+          detail?.noHay === true &&
+          !detail.pagoGuardado &&
+          !detail.pagadoSinStock &&
+          !detail.pagoNoCubre;
+        const revision =
+          detail?.caminoViejo === true ||
+          detail?.pagoGuardado === true ||
+          detail?.pagadoSinStock === true ||
+          detail?.pagoNoCubre === true ||
+          [401, 403, 409, 423].includes(respuesta.status ?? 0);
+        row.estado = revision
+          ? 'REVISION'
+          : rechazo
+            ? 'RESERVA_RECHAZADA'
+            : 'RESERVA_INCIERTA';
+        row.error = {
+          codigo: revision
+            ? 'CONTRATO_EN_REVISION'
+            : rechazo
+              ? 'RESERVA_RECHAZADA'
+              : 'RESERVA_NO_CONFIRMADA',
+          ...(typeof respuesta.status === 'number' &&
+          Number.isInteger(respuesta.status) &&
+          respuesta.status >= 100 &&
+          respuesta.status <= 599
+            ? { http: respuesta.status }
+            : {}),
+        };
+        return;
+      }
+      const mapped = mapearPedidoD2Wg(respuesta.cuerpo, {
+        externalId: row.external_id,
+        erpCaminoLocal: 'WG',
+      });
+      if (
+        mapped.tipo !== 'VALIDO' ||
+        mapped.dato.ambito !== 'WG' ||
+        mapped.dato.estado.estado !== 'VALIDO'
+      ) {
+        row.estado = 'REVISION';
+        row.error = { codigo: 'CONTRATO_EN_REVISION' };
+        return;
+      }
+      const remote = mapped.dato,
+        estado = remote.estado;
+      if (estado.estado !== 'VALIDO') return conflicto();
+      op!.estadoRemoto = estado.valor;
+      if (estado.valor === 'recibido') {
+        row.estado = 'RESERVA_INCIERTA';
+        row.error = { codigo: 'RESERVA_NO_CONFIRMADA' };
+        return;
+      }
+      const vence =
+        remote.reserva.vence.estado === 'VALIDO'
+          ? instanteReservaWg(remote.reserva.vence.valor)
+          : undefined;
+      if (
+        estado.valor !== 'reservado' ||
+        vence === undefined ||
+        (remote.reserva.pagoAVerificar.estado === 'VALIDO' &&
+          remote.reserva.pagoAVerificar.valor) ||
+        remote.factura.estado === 'VALIDO' ||
+        remote.cobro.estado === 'VALIDO'
+      ) {
+        row.estado = 'REVISION';
+        row.error = { codigo: 'CONTRATO_EN_REVISION' };
+        return;
+      }
+      op!.venceEnMs = String(vence);
+      const vencida =
+        vence <= now ||
+        (remote.reserva.vencida.estado === 'VALIDO' &&
+          remote.reserva.vencida.valor);
+      row.estado = vencida ? 'VENCIDO' : 'RESERVADO';
+      row.error = vencida ? { codigo: 'VENCIMIENTO' } : null;
+    });
+  }
+
+  /** PREPARADO significa intención/instrucciones preparables, nunca pago acreditado. */
+  registrarPreparacionPago(
+    id: string,
+    ambito: string,
+    token: string,
+    resultado: ResultadoPreparacionPagoWg,
+  ) {
+    if (
+      !resultado ||
+      !['PREPARADO', 'INCIERTO', 'RECHAZADO_VERIFICADO'].includes(
+        resultado.tipo,
+      ) ||
+      (resultado.tipo === 'PREPARADO' &&
+        (typeof resultado.referencia !== 'string' ||
+          !/^[A-Za-z0-9._:-]{1,128}$/.test(resultado.referencia)))
+    )
+      throw new BadRequestException('Resultado interno de pago invalido');
+    return this.operar(id, ambito, (row, now) => {
+      if (!this.aceptar(row.pago, token, resultado)) return;
+      if (!['INICIANDO_PAGO', 'PAGO_INCIERTO'].includes(row.estado))
+        conflicto();
+      row.pago!.resultadoHash = hash(resultado);
+      row.pago!.leaseHastaMs = '0';
+      if (resultado.tipo === 'PREPARADO') {
+        row.pago!.referencia = resultado.referencia;
+        row.estado = this.reservaVigente(row, now)
+          ? 'PAGO_PREPARADO'
+          : 'REVISION';
+        row.error =
+          row.estado === 'REVISION' ? { codigo: 'VENCIMIENTO' } : null;
+      } else {
+        row.estado =
+          resultado.tipo === 'INCIERTO' ? 'PAGO_INCIERTO' : 'REVISION';
+        row.error = {
+          codigo:
+            resultado.tipo === 'INCIERTO'
+              ? 'RESULTADO_INCIERTO'
+              : 'PAGO_RECHAZADO',
+        };
+      }
+    });
+  }
+
+  private async reclamar(
+    id: string,
+    ambito: string,
+    campo: 'reserva' | 'pago',
+    consulta: boolean,
+  ) {
+    let token: string | undefined;
+    const intento = await this.operar(id, ambito, (row, now) => {
+      const esperado: EstadoIntentoCheckoutWg =
+        campo === 'reserva'
+          ? consulta
+            ? 'RESERVA_INCIERTA'
+            : 'COTIZADO'
+          : consulta
+            ? 'PAGO_INCIERTO'
+            : 'RESERVADO';
+      if (row.estado !== esperado) return;
+      if (row[campo] && Number(row[campo]!.leaseHastaMs) > now) return;
+      if (campo === 'pago' && !consulta && !this.reservaVigente(row, now))
+        return;
+      token = randomUUID();
+      row[campo] = {
+        token,
+        modo: consulta ? 'CONSULTA' : campo === 'reserva' ? 'ALTA' : 'PREPARAR',
+        leaseHastaMs: String(now + LEASE_MS),
+        resultadoHash: null,
+      };
+      if (!consulta)
+        row.estado = campo === 'reserva' ? 'RESERVANDO' : 'INICIANDO_PAGO';
+      row.error = null;
+    });
+    return {
+      adquirido: token !== undefined,
+      ...(token ? { token } : {}),
+      intento,
+    };
+  }
+
+  private aceptar(
+    op: OperacionLocalCheckoutWg | null,
+    token: string,
+    resultado: unknown,
+  ): boolean {
+    if (!op || op.token !== token) return false; // Respuesta de generación anterior no modifica el estado.
+    if (op.resultadoHash === hash(resultado)) return false;
+    if (op.resultadoHash !== null) conflicto(); // Otro resultado exige nueva conciliación, no sobrescritura.
+    return true;
+  }
+  private async operar(
+    id: string,
+    ambito: string,
+    work: (row: CheckoutWgIntento, now: number) => void,
+  ) {
+    const scope = this.ambito(ambito);
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))
+      throw new NotFoundException('Intento no disponible');
+    return this.back.transaction(async (manager) => {
+      const row = await manager.findOne(CheckoutWgIntento, {
+        where: { id, ambito_hash: scope },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!row) throw new NotFoundException('Intento no disponible');
+      const now = await this.ahora(manager);
+      this.expirar(row, now);
+      work(row, now);
+      row.actualizado_ms = String(now);
+      await manager.save(CheckoutWgIntento, row);
+      return this.vista(row);
+    });
+  }
+  private reservaVigente(row: CheckoutWgIntento, now: number) {
+    return (
+      row.reserva?.estadoRemoto === 'reservado' &&
+      Number(row.reserva.venceEnMs) > now
+    );
+  }
+  private expirar(row: CheckoutWgIntento, now: number) {
+    if (
+      row.estado === 'COTIZADO' &&
+      Number(row.cotizacion.vigenteHastaMs) <= now
+    ) {
+      row.estado = 'VENCIDO';
+      row.error = { codigo: 'VENCIMIENTO' };
+    } else if (
+      row.estado === 'RESERVANDO' &&
+      Number(row.reserva?.leaseHastaMs) <= now
+    ) {
+      row.estado = 'RESERVA_INCIERTA';
+      row.error = { codigo: 'RESULTADO_INCIERTO' };
+    } else if (row.estado === 'RESERVADO' && !this.reservaVigente(row, now)) {
+      row.estado = 'VENCIDO';
+      row.error = { codigo: 'VENCIMIENTO' };
+    } else if (
+      row.estado === 'INICIANDO_PAGO' &&
+      (Number(row.pago?.leaseHastaMs) <= now || !this.reservaVigente(row, now))
+    ) {
+      row.estado = 'PAGO_INCIERTO';
+      row.error = { codigo: 'RESULTADO_INCIERTO' };
+    } else if (
+      row.estado === 'PAGO_PREPARADO' &&
+      !this.reservaVigente(row, now)
+    ) {
+      row.estado = 'REVISION';
+      row.error = { codigo: 'VENCIMIENTO' };
+    }
+  }
+  private vista(row: CheckoutWgIntento) {
+    // No expone claves, tokens de operación, URL Nave, instrucciones bancarias ni respuestas crudas.
+    return structuredClone({
+      id: row.id,
+      externalId: row.external_id,
+      estado: row.estado,
+      solicitud: row.solicitud,
+      cotizacion: row.cotizacion,
+      error: row.error,
+      reservaVenceEnMs: row.reserva?.venceEnMs ?? null,
+      referenciaPago: row.pago?.referencia ?? null,
+    });
+  }
+  private ambito(value: string) {
+    if (
+      typeof value !== 'string' ||
+      !value.trim() ||
+      value !== value.trim() ||
+      value.length > 256
+    )
+      throw new BadRequestException('Ambito autenticado requerido');
+    return hash(['titular-checkout-wg', value]);
+  }
+  private async ahora(manager: EntityManager): Promise<number> {
+    const [row] = await manager.query(
+      'SELECT CAST(CAST(UNIX_TIMESTAMP(CURRENT_TIMESTAMP(3)) * 1000 AS UNSIGNED) AS CHAR) AS ahora',
+    );
+    if (
+      !/^\d{1,16}$/.test(String(row?.ahora)) ||
+      !Number.isSafeInteger(Number(row.ahora))
+    )
+      throw new ConflictException('Reloj de back no verificable');
+    return Number(row.ahora);
+  }
+}
