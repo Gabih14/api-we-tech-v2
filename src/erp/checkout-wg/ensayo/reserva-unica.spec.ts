@@ -68,7 +68,7 @@ function wgFicticio() {
       return Promise.resolve(cuerpo);
     }),
   };
-  return { client, items, llamadas };
+  return { client, items, llamadas, existentes };
 }
 
 describe('reserva unica en WG PRUEBA (WG ficticio)', () => {
@@ -101,25 +101,29 @@ describe('reserva unica en WG PRUEBA (WG ficticio)', () => {
     });
   });
 
-  it('ejecutar con la huella del plan envia un ALTA y queda reservado', async () => {
+  it('reutiliza el externalId del plan aunque la recotizacion tenga otro id', async () => {
     const wg = wgFicticio();
-    const { huella } = await prepararReservaUnica(wg.client, pedido());
+    const plan = await prepararReservaUnica(wg.client, pedido());
     let guardado = '';
     const vista = await ejecutarReservaUnica(
       wg.client,
       pedido(),
-      huella,
+      { huella: plan.huella, externalId: plan.resumen.externalId },
       (externalId) => {
         expect(wg.client.crearPedido).not.toHaveBeenCalled();
         guardado = externalId;
       },
     );
+    expect(guardado).toBe(plan.resumen.externalId);
     expect(vista).toMatchObject({
       estado: 'RESERVADO',
-      externalId: guardado,
+      externalId: plan.resumen.externalId,
       totalCentavos: '5203114',
       puedeCobrar: false,
     });
+    expect(wg.client.crearPedido).toHaveBeenCalledWith(
+      expect.objectContaining({ externalId: plan.resumen.externalId }),
+    );
     expect(wg.client.crearPedido).toHaveBeenCalledTimes(1);
     expect(
       (await consultarReservaUnica(wg.client, guardado)).estado,
@@ -129,13 +133,63 @@ describe('reserva unica en WG PRUEBA (WG ficticio)', () => {
 
   it('si el precio cambio desde el plan no envia nada', async () => {
     const wg = wgFicticio();
-    const { huella } = await prepararReservaUnica(wg.client, pedido());
+    const plan = await prepararReservaUnica(wg.client, pedido());
     wg.items.find((i) => i.id === 'TEST-SIN-PESO')!.precios.MINORISTA.precio =
       '9100.0000';
     await expect(
-      ejecutarReservaUnica(wg.client, pedido(), huella, () => undefined),
+      ejecutarReservaUnica(
+        wg.client,
+        pedido(),
+        { huella: plan.huella, externalId: plan.resumen.externalId },
+        () => undefined,
+      ),
     ).rejects.toMatchObject({ response: { code: 'RESERVA_NO_AUTORIZADA' } });
     expect(wg.client.crearPedido).not.toHaveBeenCalled();
+  });
+
+  it('si cambia el externalId autorizado rechaza antes del POST', async () => {
+    const wg = wgFicticio();
+    const plan = await prepararReservaUnica(wg.client, pedido());
+    await expect(
+      ejecutarReservaUnica(
+        wg.client,
+        pedido(),
+        { huella: plan.huella, externalId: 'test-' + 'f'.repeat(32) },
+        () => undefined,
+      ),
+    ).rejects.toMatchObject({ response: { code: 'RESERVA_NO_AUTORIZADA' } });
+    expect(wg.client.crearPedido).not.toHaveBeenCalled();
+  });
+
+  it('ante timeout consulta el mismo externalId y no repite el POST', async () => {
+    const wg = wgFicticio();
+    const plan = await prepararReservaUnica(wg.client, pedido());
+    wg.client.crearPedido.mockImplementationOnce((alta: AltaPedidoWg) => {
+      wg.existentes.set(
+        alta.externalId,
+        reservado(
+          alta.externalId,
+          new Date(Date.now() + 20 * 60_000).toISOString(),
+        ).cuerpo,
+      );
+      return Promise.reject(new Error('timeout'));
+    });
+    let guardado = '';
+    const vista = await ejecutarReservaUnica(
+      wg.client,
+      pedido(),
+      { huella: plan.huella, externalId: plan.resumen.externalId },
+      (externalId) => (guardado = externalId),
+    );
+    expect(vista).toMatchObject({
+      estado: 'RESERVA_INCIERTA',
+      externalId: plan.resumen.externalId,
+    });
+    expect(guardado).toBe(plan.resumen.externalId);
+    expect(
+      (await consultarReservaUnica(wg.client, guardado)).estado,
+    ).toMatchObject({ valor: 'reservado' });
+    expect(wg.client.crearPedido).toHaveBeenCalledTimes(1);
   });
 
   it('fuera de alcance o fuera de PRUEBA no llega al catalogo', async () => {

@@ -73,12 +73,15 @@ docker run --rm --pull=never --network=bridge --read-only --tmpfs /tmp \
 
 1. **`preparar`**: solo GET de `/yo` y del catálogo MINORISTA. Imprime y guarda en
    `plan.json` el resumen verificado (SKU, cantidad, precio sin IVA, alícuota, precio
-   final, descuento, subtotal, envío, total, medio, factura y cliente) y su `huella`.
+   final, descuento, subtotal, envío, total, medio, factura, cliente y `externalId`)
+   y su `huella`. El `externalId` forma parte de la huella y queda persistido antes
+   de autorizar.
 2. Federico revisa el resumen y autoriza **esa huella**.
 3. **`ejecutar HUELLA`**: crea `ejecucion.lock`, de modo que solo se puede ejecutar una
-   vez por directorio. Recotiza; si algo cambió desde el plan, la huella no coincide y
-   no envía nada. Antes del POST, consulta que el `externalId` no exista y lo guarda en
-   `pendiente.json`. Envía un único ALTA y registra el resultado en `resultado.json`.
+   vez por directorio. Recotiza y reutiliza estrictamente el `externalId` de `plan.json`;
+   si el identificador o cualquier dato comercial cambió, la huella no coincide y no
+   envía nada. Antes del POST, consulta que el mismo `externalId` no exista y lo guarda
+   en `pendiente.json`. Envía un único ALTA y registra el resultado en `resultado.json`.
 4. **`consultar`**: GET del `externalId` guardado. Es la recuperación ante un timeout o
    una caída; nunca reenvía.
 

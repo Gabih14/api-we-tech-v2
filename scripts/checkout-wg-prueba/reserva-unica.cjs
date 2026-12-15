@@ -50,7 +50,7 @@ async function main() {
     const vista = await r.ejecutarReservaUnica(
       client,
       pedido(),
-      huella,
+      { huella, externalId: plan.resumen.externalId },
       (externalId) => escribir('pendiente.json', { externalId }),
     );
     escribir('resultado.json', vista);

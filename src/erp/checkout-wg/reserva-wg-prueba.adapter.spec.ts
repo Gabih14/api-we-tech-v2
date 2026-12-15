@@ -72,6 +72,11 @@ describe('ReservaWgPruebaHttp', () => {
     await expect(wg.autorizar(alta(2))).rejects.toMatchObject({
       response: { code: 'RESERVA_NO_AUTORIZADA' },
     });
+    await expect(
+      wg.autorizar({ ...alta(), externalId: 'test-' + 'b'.repeat(32) }),
+    ).rejects.toMatchObject({
+      response: { code: 'RESERVA_NO_AUTORIZADA' },
+    });
     await wg.autorizar({ ...alta(), fecha: '2026-12-15 11:00:00' });
     expect(c.identidad).toHaveBeenCalledTimes(1);
   });

@@ -234,7 +234,7 @@ export function congelarPresupuestoWg(
       vendedor: 'WEB',
     },
   };
-  verificarAltaWg(congelado.alta, presupuesto);
+  verificarAltaWg(congelado.alta, presupuesto, externalId);
   return congelado;
 }
 
@@ -280,14 +280,11 @@ export interface ResumenAltaWg {
 export function verificarAltaWg(
   alta: AltaPedidoWg,
   presupuesto: CotizacionWgV3,
+  externalIdEsperado = 'test-' + presupuesto.cotizacionId.replaceAll('-', ''),
 ): ResumenAltaWg {
   const falla = (campo: string): never =>
     noReservable(`El ALTA no coincide con el presupuesto: ${campo}`);
-  if (
-    alta.externalId !==
-    'test-' + presupuesto.cotizacionId.replaceAll('-', '')
-  )
-    falla('externalId');
+  if (alta.externalId !== externalIdEsperado) falla('externalId');
   if (
     alta.origen !== 'tienda' ||
     alta.reservar !== true ||
@@ -367,13 +364,12 @@ export function verificarAltaWg(
 }
 
 /**
- * Huella del contenido comercial que se autoriza: todo el ALTA salvo fecha y
- * externalId, que se generan al ejecutar.
+ * Huella del ALTA que se autoriza. La fecha puede variar al ejecutar; el
+ * externalId queda ligado a la autorizacion y no puede regenerarse.
  */
 export function huellaComercialAltaWg(alta: AltaPedidoWg): string {
   const comercial: Partial<AltaPedidoWg> = { ...alta };
   delete comercial.fecha;
-  delete comercial.externalId;
   const ordenar = (v: unknown): unknown =>
     Array.isArray(v)
       ? v.map(ordenar)

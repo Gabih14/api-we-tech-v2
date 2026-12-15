@@ -78,8 +78,13 @@ export class CheckoutWgIntentoService {
     clave: string,
     solicitud: SolicitudIntentoPresupuestoWg,
     presupuesto: CotizacionWgV3,
+    externalIdPreparado?: string,
   ) {
-    const externalId = 'test-' + solicitud.cotizacionId.replaceAll('-', '');
+    const externalId =
+      externalIdPreparado ??
+      'test-' + solicitud.cotizacionId.replaceAll('-', '');
+    if (!/^test-[a-f0-9]{32}$/.test(externalId))
+      throw new ConflictException('externalId preparado invalido');
     return this.guardar(ambito, clave, solicitud, externalId, (now) =>
       congelarPresupuestoWg(solicitud, presupuesto, externalId, now),
     );

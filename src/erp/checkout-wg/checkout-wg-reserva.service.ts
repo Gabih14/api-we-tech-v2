@@ -29,6 +29,27 @@ export class CheckoutWgReservaService {
     clave: string,
     raw: SolicitudIntentoPresupuestoWg,
   ): Promise<EstadoReservaCheckoutWg> {
+    return this.confirmarInterno(propietario, clave, raw);
+  }
+
+  /** Ensayo controlado: reutiliza el externalId persistido y autorizado. */
+  async confirmarPreparado(
+    propietario: string,
+    clave: string,
+    raw: SolicitudIntentoPresupuestoWg,
+    externalId: string,
+  ): Promise<EstadoReservaCheckoutWg> {
+    if (!/^test-[a-f0-9]{32}$/.test(externalId))
+      throw new ConflictException('externalId preparado invalido');
+    return this.confirmarInterno(propietario, clave, raw, externalId);
+  }
+
+  private async confirmarInterno(
+    propietario: string,
+    clave: string,
+    raw: SolicitudIntentoPresupuestoWg,
+    externalIdPreparado?: string,
+  ): Promise<EstadoReservaCheckoutWg> {
     this.exigirHabilitado();
     const solicitud = normalizarSolicitudPresupuestoWg(raw);
     // El replay va primero: sigue valiendo con la cotizacion vencida o tras reiniciar.
@@ -37,6 +58,12 @@ export class CheckoutWgReservaService {
       clave,
       solicitud,
     );
+    if (
+      intento &&
+      externalIdPreparado &&
+      intento.externalId !== externalIdPreparado
+    )
+      throw new ConflictException('El externalId preparado no coincide');
     if (!intento) {
       const presupuesto = await this.cotizaciones.exigirVigente(
         { cotizacionId: raw.cotizacionId, solicitud: raw.solicitud },
@@ -47,6 +74,7 @@ export class CheckoutWgReservaService {
         clave,
         solicitud,
         presupuesto,
+        externalIdPreparado,
       );
     }
     return this.reservar(intento, propietario);

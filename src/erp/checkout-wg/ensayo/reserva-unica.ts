@@ -32,6 +32,10 @@ export type PedidoReservaUnica = Omit<
   SolicitudIntentoPresupuestoWg,
   'version' | 'cotizacionId'
 >;
+export interface AutorizacionReservaUnica {
+  huella: string;
+  externalId: string;
+}
 
 const OWNER = 'reserva-unica-wg-prueba';
 const fuera = (motivo: string) => () =>
@@ -132,20 +136,29 @@ export async function prepararReservaUnica(
 export async function ejecutarReservaUnica(
   client: ClienteReservaUnica,
   pedido: PedidoReservaUnica,
-  huella: string,
+  autorizacion: AutorizacionReservaUnica,
   antesDeEnviar: (externalId: string) => void,
 ) {
   validarPedidoReservaUnica(pedido);
-  assert(/^[a-f0-9]{64}$/.test(huella), 'Huella invalida');
+  assert(/^[a-f0-9]{64}$/.test(autorizacion.huella), 'Huella invalida');
+  assert(
+    /^test-[a-f0-9]{32}$/.test(autorizacion.externalId),
+    'externalId autorizado invalido',
+  );
   await exigirPrueba(client);
-  const { cotizaciones, reservas } = servicios(client, huella);
+  const { cotizaciones, reservas } = servicios(client, autorizacion.huella);
   const presupuesto = await cotizaciones.quote(pedido.solicitud, OWNER);
-  antesDeEnviar('test-' + presupuesto.cotizacionId.replaceAll('-', ''));
-  return reservas.confirmar(OWNER, 'reserva-unica-' + randomUUID(), {
-    version: 2,
-    cotizacionId: presupuesto.cotizacionId,
-    ...pedido,
-  });
+  antesDeEnviar(autorizacion.externalId);
+  return reservas.confirmarPreparado(
+    OWNER,
+    'reserva-unica-' + randomUUID(),
+    {
+      version: 2,
+      cotizacionId: presupuesto.cotizacionId,
+      ...pedido,
+    },
+    autorizacion.externalId,
+  );
 }
 
 /** Solo GET por externalId. Nunca reenvia el ALTA. */
