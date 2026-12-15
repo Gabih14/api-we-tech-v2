@@ -1,3 +1,4 @@
+import { createHash } from 'node:crypto';
 import {
   BadRequestException,
   ConflictException,
@@ -5,8 +6,10 @@ import {
 } from '@nestjs/common';
 import {
   decimalUnits,
+  formatPrecioWg,
   moneyFromCents,
   normalizarSolicitudV3,
+  precioConIvaPesos4,
   subtotalLineaCentavos,
 } from '../checkout-wg-v3/checkout-wg-v3.domain';
 import type {
@@ -199,7 +202,7 @@ export function congelarPresupuestoWg(
   const cupon = compra.codigoCupon ?? null;
   if (cupon && cupon.length > 40) noReservable('Cupon demasiado largo para WG');
 
-  return {
+  const congelado: PresupuestoCongeladoWg = {
     alcance: 'PRESUPUESTO_V3',
     moneda: 'PES',
     observadoEnMs: String(emitida),
@@ -231,6 +234,8 @@ export function congelarPresupuestoWg(
       vendedor: 'WEB',
     },
   };
+  verificarAltaWg(congelado.alta, presupuesto);
+  return congelado;
 }
 
 function direccionTextual({ entrega }: SolicitudCotizacionWgV3): string {
@@ -246,4 +251,141 @@ function direccionTextual({ entrega }: SolicitudCotizacionWgV3): string {
   ]
     .filter(Boolean)
     .join(', ');
+}
+
+export interface ResumenAltaWg {
+  externalId: string;
+  factura: AltaPedidoWg['factura'];
+  medio: AltaPedidoWg['pago']['medio'];
+  cliente: AltaPedidoWg['cliente'];
+  renglones: {
+    sku: string;
+    cantidad: number;
+    precioSinIva: string;
+    alicuota: string;
+    precioFinal: string;
+    descuento: string;
+    origenDescuento: string;
+    subtotal: string;
+  }[];
+  envio: { modo: string; direccion: string; costo: string; gratis: boolean };
+  total: string;
+}
+
+/**
+ * Comprueba el ALTA contra el presupuesto del que salio, campo por campo:
+ * SKU, cantidad, precio con IVA, descuento, subtotal, envio, total y externalId.
+ * Devuelve el resumen que se presenta para autorizar una reserva.
+ */
+export function verificarAltaWg(
+  alta: AltaPedidoWg,
+  presupuesto: CotizacionWgV3,
+): ResumenAltaWg {
+  const falla = (campo: string): never =>
+    noReservable(`El ALTA no coincide con el presupuesto: ${campo}`);
+  if (
+    alta.externalId !==
+    'test-' + presupuesto.cotizacionId.replaceAll('-', '')
+  )
+    falla('externalId');
+  if (
+    alta.origen !== 'tienda' ||
+    alta.reservar !== true ||
+    alta.vendedor !== 'WEB' ||
+    alta.factura !== presupuesto.factura ||
+    alta.descuento.porcentaje !== 0
+  )
+    falla('cabecera');
+  if (
+    alta.pago.medio !==
+      (presupuesto.medio === 'online' ? 'NAVE' : 'TRANSFERENCIA') ||
+    alta.pago.estado !== 'pendiente' ||
+    alta.pago.importe !== moneyFromCents(BigInt(presupuesto.totalCentavos))
+  )
+    falla('pago');
+  if (alta.items.length !== presupuesto.lineas.length) falla('renglones');
+  const renglones = presupuesto.lineas.map((linea, i) => {
+    const item = alta.items[i];
+    const iva =
+      presupuesto.factura === 'X'
+        ? linea.alicuota === '0.00'
+        : decimalUnits(linea.alicuota, 2, 'alicuota') > 0n;
+    const precioFinal = formatPrecioWg(
+      precioConIvaPesos4(
+        decimalUnits(linea.precioUnitarioPesos, 4, 'precio'),
+        linea.alicuota,
+      ),
+    );
+    if (
+      !iva ||
+      /^ENV(?:-|$)/i.test(item.item) ||
+      item.item !== linea.sku ||
+      item.cantidad !== linea.cantidad ||
+      item.precio !== linea.precioUnitarioFinalPesos ||
+      item.precio !== precioFinal ||
+      item.ajuste !== 0 - Number(linea.descuentoPorcentaje) ||
+      subtotalLineaCentavos(
+        decimalUnits(item.precio, 4, 'precio'),
+        item.cantidad,
+        linea.descuentoPorcentaje,
+      ).toString() !== linea.subtotalCentavos
+    )
+      falla(`renglon ${i + 1}`);
+    return {
+      sku: item.item,
+      cantidad: item.cantidad,
+      precioSinIva: linea.precioUnitarioPesos,
+      alicuota: linea.alicuota,
+      precioFinal: item.precio,
+      descuento: linea.descuentoPorcentaje,
+      origenDescuento: linea.descuentoOrigen,
+      subtotal: moneyFromCents(BigInt(linea.subtotalCentavos)),
+    };
+  });
+  const retira = presupuesto.entrega === null;
+  if (
+    alta.envio.costo !== presupuesto.envio.costo ||
+    alta.envio.modo !== (retira ? 'retira' : 'envio') ||
+    (retira && (alta.envio.direccion !== '' || alta.envio.costo !== '0.00')) ||
+    (!retira && !alta.envio.direccion)
+  )
+    falla('envio');
+  return {
+    externalId: alta.externalId,
+    factura: alta.factura,
+    medio: alta.pago.medio,
+    cliente: alta.cliente,
+    renglones,
+    envio: {
+      modo: alta.envio.modo,
+      direccion: alta.envio.direccion,
+      costo: alta.envio.costo,
+      gratis: presupuesto.envio.gratuitoPorPeso,
+    },
+    total: alta.pago.importe,
+  };
+}
+
+/**
+ * Huella del contenido comercial que se autoriza: todo el ALTA salvo fecha y
+ * externalId, que se generan al ejecutar.
+ */
+export function huellaComercialAltaWg(alta: AltaPedidoWg): string {
+  const comercial: Partial<AltaPedidoWg> = { ...alta };
+  delete comercial.fecha;
+  delete comercial.externalId;
+  const ordenar = (v: unknown): unknown =>
+    Array.isArray(v)
+      ? v.map(ordenar)
+      : v && typeof v === 'object'
+        ? Object.fromEntries(
+            Object.keys(v)
+              .sort()
+              .filter((k) => v[k] !== undefined)
+              .map((k) => [k, ordenar(v[k])]),
+          )
+        : v;
+  return createHash('sha256')
+    .update(JSON.stringify(ordenar(comercial)))
+    .digest('hex');
 }

@@ -59,7 +59,16 @@ export class WgApiClient {
 
   registrarCobro(externalId: string, cuerpo: CobroWg) {
     validarExternalIdWg(externalId);
-    return this.solicitar('POST', `pedidos/tienda/${encodeURIComponent(externalId)}/cobro`, cuerpo);
+    return this.solicitar(
+      'POST',
+      `pedidos/tienda/${encodeURIComponent(externalId)}/cobro`,
+      cuerpo,
+    );
+  }
+
+  /** Identidad del token: {nombre, permisos, origen, empresa}. */
+  identidad() {
+    return this.solicitar('GET', 'yo');
   }
 
   consultarPedido(externalId: string) {

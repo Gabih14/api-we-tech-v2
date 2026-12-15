@@ -9,6 +9,11 @@ import type { AltaPedidoWg } from '../wg/wg-contracts';
 export abstract class ReservaWgPort {
   /** Se consulta antes de crear o reclamar un intento. */
   abstract readonly habilitado: boolean;
+  /**
+   * Ultimo control antes de reclamar el intento. Si rechaza, el intento queda
+   * COTIZADO y no se envia nada.
+   */
+  abstract autorizar(alta: AltaPedidoWg): Promise<void>;
   abstract reservar(alta: AltaPedidoWg): Promise<RespuestaD2Wg>;
   abstract consultar(externalId: string): Promise<RespuestaD2Wg>;
 }
@@ -17,6 +22,9 @@ export abstract class ReservaWgPort {
 @Injectable()
 export class ReservaWgDeshabilitada extends ReservaWgPort {
   readonly habilitado = false;
+  autorizar(): Promise<void> {
+    return Promise.reject(reservaWgDeshabilitada());
+  }
   reservar(): Promise<RespuestaD2Wg> {
     return Promise.reject(reservaWgDeshabilitada());
   }

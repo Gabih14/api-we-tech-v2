@@ -15,7 +15,10 @@ const {
 
 async function main() {
   const phase = process.argv[2];
-  assert(['exercise', 'restart'].includes(phase), 'Fase no autorizada');
+  assert(
+    ['exercise', 'restart', 'v4-exercise', 'v4-restart'].includes(phase),
+    'Fase no autorizada',
+  );
   for (const [k, v] of Object.entries({
     APP_ENV: 'test',
     ERP_SOLO_LECTURA: 'true',
@@ -90,6 +93,33 @@ async function main() {
   }
   try {
     const a = await connect();
+    if (phase.startsWith('v4-')) {
+      // V3 -> V4 completo; catalogo, ruta, tarifa, cupon y WG son ficticios.
+      const {
+        ensayoFlujoV4,
+      } = require('../../dist/src/erp/checkout-wg/ensayo/flujo-v4');
+      const file = '/evidence/checkout-v4.json';
+      const previa =
+        phase === 'v4-restart'
+          ? JSON.parse(fs.readFileSync(file, 'utf8'))
+          : null;
+      assert(
+        previa || !fs.existsSync(file),
+        'Conservar evidencia anterior; usar otro directorio para repetir',
+      );
+      const r = await ensayoFlujoV4(
+        phase.slice(3),
+        [a, await connect()],
+        previa,
+      );
+      if (r.evidencia)
+        fs.writeFileSync(file, JSON.stringify(r.evidencia), {
+          mode: 0o600,
+          flag: 'wx',
+        });
+      console.log('OK ' + phase + ': ' + r.resumen);
+      return;
+    }
     const service = new CheckoutWgIntentoService(a);
     const evidence = '/evidence/checkout-restart.json';
     if (phase === 'restart') {

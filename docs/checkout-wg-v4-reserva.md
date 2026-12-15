@@ -37,18 +37,18 @@ No usa la tabla `erp_outbox`: el intento guarda el cuerpo y el estado del envío
 `checkout_wg_intento` no necesita columnas nuevas, pero ahora guarda datos personales
 (documento, contacto y domicilio); falta definir su retención.
 
-## Antes de una reserva en WG PRUEBA
+## WG PRUEBA
 
-1. Autorización explícita de una única ALTA, con SKU, cantidad y cliente de prueba.
-2. Adaptador real sobre `WgApiClient`, limitado a WG PRUEBA. No está escrito.
-3. Base descartable MySQL 8.0.46 con la migración existente, y una prueba de este flujo
-   nuevo sobre ella: hoy solo corrió con una base en memoria.
-4. Token de WG PRUEBA con permiso para crear pedidos y la base confirmada por `/yo`.
-5. Confirmar con Federico: repetición del mismo `externalId`, zona horaria de
-   `reservaVence`, qué significa un 404 al consultar después de un timeout, cómo liberar
-   la reserva de prueba, código de `transporte` y largo máximo de la dirección.
-6. Confirmar que WG calcula el mismo total, incluido el redondeo, y que acepta un SKU
-   repetido en dos renglones. La respuesta actual no permite comparar el total.
+`ReservaWgPruebaHttp` es el adaptador real. Sin huella autorizada queda deshabilitado.
+Con ella, antes de reclamar el intento exige `/yo` de `tienda-prueba` con permiso de
+pedidos, `externalId` `test-` inexistente en WG y el mismo contenido comercial; envía
+como máximo un ALTA por instancia. `verificarAltaWg` compara el ALTA con el presupuesto
+campo por campo. Ensayo MySQL y reserva única: [procedimiento](checkout-wg-v4-reserva-prueba.md).
+
+Pendiente de Federico/WG: repetición del mismo `externalId`, zona horaria de
+`reservaVence`, significado de un 404 tras un timeout, cómo liberar la reserva de
+prueba, código de `transporte`, largo máximo de la dirección, que WG calcule el mismo
+total con este redondeo y que acepte un SKU repetido en dos renglones.
 
 Después, antes de exponerlo a clientes: rutas HTTP con `TiendaGuard`, pantalla React y
 consumo del cupón, que hoy se valida pero no se descuenta.

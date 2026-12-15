@@ -1,10 +1,10 @@
-import type { RespuestaD2Wg } from '../../src/erp/wg/wg-d2-contracts';
-import type { AltaPedidoWg } from '../../src/erp/wg/wg-contracts';
-import { ReservaWgPort } from '../../src/erp/checkout-wg/reserva-wg.port';
+import type { RespuestaD2Wg } from '../../wg/wg-d2-contracts';
+import type { AltaPedidoWg } from '../../wg/wg-contracts';
+import { ReservaWgPort } from '../reserva-wg.port';
 
 type Guion = (externalId: string) => RespuestaD2Wg | Promise<RespuestaD2Wg>;
 
-/** WG ficticio y sin red. Cada prueba fija la respuesta de ALTA y de consulta. */
+/** WG ficticio, sin red: para pruebas y ensayos. Nunca se registra en un modulo. */
 export class ReservaWgSimulada extends ReservaWgPort {
   habilitado = true;
   readonly altas: AltaPedidoWg[] = [];
@@ -15,6 +15,9 @@ export class ReservaWgSimulada extends ReservaWgPort {
   constructor(venceEn: string) {
     super();
     this.alAlta = this.alConsultar = (id) => reservado(id, venceEn);
+  }
+  autorizar() {
+    return Promise.resolve();
   }
   async reservar(alta: AltaPedidoWg) {
     this.altas.push(structuredClone(alta));

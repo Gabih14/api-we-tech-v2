@@ -1,13 +1,12 @@
 import { getDataSourceToken } from '@nestjs/typeorm';
 import { Test } from '@nestjs/testing';
-import {
-  ReservaWgSimulada,
-  reservado,
-} from '../../../test/wg-cotizacion/reserva-wg-simulada';
+import { ReservaWgSimulada, reservado } from './ensayo/reserva-wg-simulada';
+import { fuenteEnMemoria } from './ensayo/fuente-memoria';
 import { CheckoutWgV3Service } from '../checkout-wg-v3/checkout-wg-v3.service';
-import type { CheckoutWgIntento } from './checkout-wg-intento.entity';
 import { CheckoutWgIntentoService } from './checkout-wg-intento.service';
 import { CheckoutWgReservaService } from './checkout-wg-reserva.service';
+import { verificarAltaWg } from './checkout-wg.presupuesto';
+import type { AltaPedidoWg } from '../wg/wg-contracts';
 import type {
   PresupuestoCongeladoWg,
   SolicitudIntentoPresupuestoWg,
@@ -19,56 +18,6 @@ const NOW = Date.parse('2026-12-14T15:00:00Z');
 const VENCE = '2026-12-14 12:15:00'; // Mendoza: 15 minutos despues de NOW.
 const OWNER = 'contexto-ficticio-uno';
 const CLAVE = 'confirmacion-local-01';
-
-/** Base en memoria con transacciones serializadas, rollback y UNIQUE. */
-function memoria() {
-  let rows = new Map<string, CheckoutWgIntento>();
-  let cola: Promise<unknown> = Promise.resolve();
-  const estado = { fallarGuardado: 0 };
-  const transaction = (work: (m: unknown) => Promise<unknown>) => {
-    const run = async () => {
-      const copia = structuredClone(rows);
-      const buscar = (where: object) =>
-        structuredClone(
-          [...copia.values()].find((r) =>
-            Object.entries(where).every(([k, v]) => r[k] === v),
-          ) ?? null,
-        );
-      const result = await work({
-        query: () => Promise.resolve([{ ahora: String(Date.now()) }]),
-        findOneBy: (_: unknown, where: object) =>
-          Promise.resolve(buscar(where)),
-        findOne: (_: unknown, o: { where: object }) =>
-          Promise.resolve(buscar(o.where)),
-        findOneOrFail: (_: unknown, o: { where: object }) =>
-          Promise.resolve(buscar(o.where)),
-        create: (_: unknown, data: object) => structuredClone(data),
-        save: (_: unknown, data: CheckoutWgIntento) => {
-          if (estado.fallarGuardado && --estado.fallarGuardado === 0)
-            return Promise.reject(Error('back caido'));
-          for (const r of copia.values())
-            if (
-              r.id !== data.id &&
-              (r.clave_hash === data.clave_hash ||
-                r.external_id === data.external_id)
-            )
-              return Promise.reject(
-                Object.assign(Error('dup'), { code: 'ER_DUP_ENTRY' }),
-              );
-          // La columna JSON no conserva el orden de las claves.
-          copia.set(data.id, JSON.parse(JSON.stringify(data)));
-          return Promise.resolve(data);
-        },
-      });
-      rows = copia;
-      return result;
-    };
-    const next = cola.then(run, run);
-    cola = next.catch(() => undefined);
-    return next;
-  };
-  return { back: { transaction }, estado, rows: () => [...rows.values()] };
-}
 
 function armar() {
   const precio = { valor: '100.0000' };
@@ -127,9 +76,9 @@ function armar() {
       cupones as never,
       {} as never,
     );
-  const db = memoria();
+  const db = fuenteEnMemoria();
   const cotizaciones = nuevasCotizaciones();
-  const intentos = new CheckoutWgIntentoService(db.back as never);
+  const intentos = new CheckoutWgIntentoService(db.back);
   const wg = new ReservaWgSimulada(VENCE);
   const servicio = new CheckoutWgReservaService(cotizaciones, intentos, wg);
   const solicitud = (
@@ -471,6 +420,40 @@ describe('presupuesto V3 -> intento -> reserva WG simulada', () => {
     }).compile();
     expect(modulo.get(CheckoutWgReservaService)).toBeDefined();
     expect(modulo.get(ReservaWgPort).habilitado).toBe(false);
+  });
+
+  it('si el puerto no autoriza, el intento queda cotizado y no se envia nada', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    e.wg.autorizar = () => Promise.reject(Error('no autorizado'));
+    await expect(e.servicio.confirmar(OWNER, CLAVE, body)).rejects.toThrow(
+      'no autorizado',
+    );
+    expect(e.db.rows().map((r) => r.estado)).toEqual(['COTIZADO']);
+    expect(e.wg.altas).toHaveLength(0);
+  });
+
+  it.each([
+    ['precio', (a: AltaPedidoWg) => (a.items[0].precio = '120.00')],
+    ['descuento', (a: AltaPedidoWg) => (a.items[0].ajuste = -11)],
+    ['envio', (a: AltaPedidoWg) => (a.envio.costo = '0.00')],
+    ['total', (a: AltaPedidoWg) => (a.pago.importe = '1717.81')],
+    [
+      'externalId',
+      (a: AltaPedidoWg) => (a.externalId = 'test-' + '0'.repeat(32)),
+    ],
+    ['ENV en items', (a: AltaPedidoWg) => (a.items[0].item = 'ENV-20K')],
+  ])('el contrato detecta %s alterado', async (_, alterar) => {
+    const e = armar();
+    const { cotizacion, body } = await e.presupuestar();
+    const { alta } = (
+      await e.intentos.crearDesdePresupuesto(OWNER, CLAVE, body, cotizacion)
+    ).cotizacion as PresupuestoCongeladoWg;
+    expect(verificarAltaWg(alta, cotizacion).total).toBe('1717.80');
+    alterar(alta);
+    expect(() => verificarAltaWg(alta, cotizacion)).toThrow(
+      'El ALTA no coincide',
+    );
   });
 
   it('con el puerto por defecto no crea intentos ni llama a WG', async () => {

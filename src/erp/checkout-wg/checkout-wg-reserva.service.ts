@@ -81,6 +81,7 @@ export class CheckoutWgReservaService {
       throw new ConflictException(
         'El intento no tiene un presupuesto reservable',
       );
+    if (intento.estado === 'COTIZADO') await this.wg.autorizar(cotizacion.alta);
     // Solo el ganador del reclamo envia el ALTA, y fuera de la transaccion.
     const op = await this.intentos.iniciarReserva(intento.id, propietario);
     if (!op.token) return this.vista(op.intento);
