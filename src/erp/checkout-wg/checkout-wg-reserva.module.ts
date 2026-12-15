@@ -4,6 +4,8 @@ import { CheckoutWgV3Module } from '../checkout-wg-v3/checkout-wg-v3.module';
 import { CheckoutWgIntento } from './checkout-wg-intento.entity';
 import { CheckoutWgIntentoService } from './checkout-wg-intento.service';
 import { CheckoutWgReservaService } from './checkout-wg-reserva.service';
+import { CheckoutWgPagoService } from './checkout-wg-pago.service';
+import { PagoWgDeshabilitado, PagoWgPort } from './pago-wg.port';
 import { ReservaWgDeshabilitada, ReservaWgPort } from './reserva-wg.port';
 
 /**
@@ -18,8 +20,10 @@ import { ReservaWgDeshabilitada, ReservaWgPort } from './reserva-wg.port';
   providers: [
     CheckoutWgIntentoService,
     CheckoutWgReservaService,
+    CheckoutWgPagoService,
     { provide: ReservaWgPort, useClass: ReservaWgDeshabilitada },
+    { provide: PagoWgPort, useClass: PagoWgDeshabilitado },
   ],
-  exports: [CheckoutWgReservaService],
+  exports: [CheckoutWgReservaService, CheckoutWgPagoService],
 })
 export class CheckoutWgReservaModule {}

@@ -49,6 +49,7 @@ import {
   DeliveryQuote,
 } from '../delivery-config/delivery-config.service';
 import { mapNavePaymentToCobroInput } from './nave-payment.mapper';
+import { DiscountShadowService } from '../discount-rules/discount-shadow.service';
 
 type PedidoMetodoPago = 'online' | 'transfer';
 
@@ -121,6 +122,7 @@ export class PedidoService {
 
     private readonly deliveryConfigService: DeliveryConfigService,
     private readonly wgOutbox: ErpOutboxService,
+    private readonly discountShadow?: DiscountShadowService,
   ) {}
 
   // 🧾 Crear pedido e intención de pago
@@ -348,6 +350,47 @@ export class PedidoService {
     }
     if (metodoPago === 'transfer') {
       this.aplicarCombosMate(productosPrecargados, gruposCalculados, calcular);
+    }
+
+    if (this.discountShadow) {
+      void this.discountShadow.compare({
+        source: 'PEDIDO',
+        paymentMethod: metodoPago,
+        rounding: 'integer',
+        products: productosPrecargados
+          .map((entrada, index) => ({ entrada, partes: gruposCalculados[index] }))
+          .filter(({ entrada }) => !entrada.esProductoEnvio)
+          .map(({ entrada, partes }, index) => ({
+            key: `${index}:${entrada.item.id}`,
+            sku: entrada.item.id,
+            parentSku: entrada.item.idPadre,
+            category: entrada.item.grupo,
+            attributes: {
+              Marca: entrada.identidad.marca,
+              Material: entrada.identidad.material,
+            },
+            netWeightGrams:
+              entrada.peso === undefined ? null : entrada.peso * 1000,
+            quantity: partes.reduce((sum, parte) => sum + parte.cantidad, 0),
+            unitPrice: partes[0].precio_base_unitario,
+            couponPercentage: this.obtenerPorcentajeCuponAplicable(
+              cuponResolucion,
+              false,
+              entrada.categoriaProducto,
+            ),
+            legacyParts: partes.map((parte) => ({
+              quantity: parte.cantidad,
+              percentage: parte.ajuste_porcentaje ?? 0,
+              subtotal: parte.subtotal,
+              origin:
+                parte.descuento_cupon_aplicado > 0
+                  ? 'coupon'
+                  : parte.ajuste_porcentaje
+                    ? 'product'
+                    : 'none',
+            })),
+          })),
+      });
     }
 
     for (const [indice, { producto, item }] of productosPrecargados.entries()) {

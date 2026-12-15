@@ -15,6 +15,7 @@ import { WhatsappModule } from '../whatsapp/whatsapp.module';
 import { TelegramModule } from 'src/telegram/telegram.module';
 import { CuponModule } from 'src/cupon/cupon.module';
 import { DeliveryConfigModule } from '../delivery-config/delivery-config.module';
+import { DiscountRuleModule } from '../discount-rules/discount-rule.module';
 
 @Module({
   imports: [
@@ -27,6 +28,7 @@ import { DeliveryConfigModule } from '../delivery-config/delivery-config.module'
     ErpModule,
     ErpOutboxModule,
     DeliveryConfigModule,
+    DiscountRuleModule,
   ],
   controllers: [PedidoController, PedidoHistoricoController],
   providers: [PedidoService, PedidoExpirationService, PedidoHistoricoService],

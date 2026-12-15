@@ -1,6 +1,7 @@
 import {
   ConflictException,
   Injectable,
+  Logger,
   NotFoundException,
   ServiceUnavailableException,
   UnprocessableEntityException,
@@ -44,6 +45,7 @@ import type {
   RevalidacionCotizacionWgV3,
   SolicitudCotizacionWgV3,
 } from './checkout-wg-v3.types';
+import { DiscountShadowService } from '../../discount-rules/discount-shadow.service';
 
 type StoredQuote = { owner: string; quote: CotizacionWgV3; expires: number };
 type CatalogEntry = {
@@ -58,6 +60,7 @@ const PRIMER_ESCALON_FILAMENTO = 5;
 
 @Injectable()
 export class CheckoutWgV3Service {
+  private readonly logger = new Logger(CheckoutWgV3Service.name);
   private readonly quotes = new Map<string, StoredQuote>();
   constructor(
     private readonly catalog: WgCatalogoService,
@@ -66,6 +69,7 @@ export class CheckoutWgV3Service {
     private readonly delivery: DeliveryConfigService,
     private readonly coupons: CuponService,
     private readonly attributes: WgAtributosService,
+    private readonly discountShadow?: DiscountShadowService,
   ) {}
 
   async quote(
@@ -242,9 +246,90 @@ export class CheckoutWgV3Service {
         envio: { costo: moneyFromCents(shipping.costCents) },
       },
     };
+    void this.recordDiscountShadow(request, priced, lines, entries, coupon);
     this.prune(emitted);
     this.quotes.set(id, { owner, quote, expires: emitted + TTL_MS });
     return quote;
+  }
+
+  private async recordDiscountShadow(
+    request: SolicitudCotizacionWgV3,
+    priced: Array<{
+      combo: RenglonCombo;
+      base: Omit<
+        LineaCotizacionWgV3,
+        | 'cantidad'
+        | 'descuentoPorcentaje'
+        | 'descuentoOrigen'
+        | 'subtotalCentavos'
+      >;
+    }>,
+    lines: LineaCotizacionWgV3[],
+    entries: Map<string, CatalogEntry>,
+    coupon: {
+      percent: string;
+      category: CuponCategoriaAplicable | null;
+    } | null,
+  ): Promise<void> {
+    if (!this.discountShadow) return;
+    try {
+      const filamentEntries = request.productos
+        .map(({ sku }) => entries.get(sku))
+        .filter((entry): entry is CatalogEntry =>
+          Boolean(entry && this.isFilament(entry)),
+        );
+      const identities = filamentEntries.length
+        ? await this.attributes.leerIdentidades(
+            filamentEntries.map(({ variant }) => ({
+              id: variant.id,
+              idPadre: variant.idPadre,
+            })),
+          )
+        : new Map<string, { marca?: string; material?: string }>();
+      await this.discountShadow.compare({
+        source: 'WG_QUOTE',
+        paymentMethod: request.medio,
+        rounding: 'cents',
+        products: request.productos.map(({ sku, cantidad }, index) => {
+          const entry = entries.get(sku)!;
+          const identity = identities.get(entry.variant.id);
+          const weight = this.netWeight(entry);
+          const productLines = lines.filter(
+            (line) => line.sku === entry.variant.id,
+          );
+          return {
+            key: `${index}:${entry.variant.id}`,
+            sku: entry.variant.id,
+            parentSku: entry.variant.idPadre,
+            category: entry.product.grupo,
+            attributes: {
+              Marca: identity?.marca,
+              Material: identity?.material,
+            },
+            netWeightGrams:
+              weight.estado === 'determinado'
+                ? Number(weight.miligramos) / 1000
+                : null,
+            quantity: cantidad,
+            unitPrice: Number(priced[index].base.precioUnitarioFinalPesos),
+            couponPercentage:
+              coupon && this.couponApplies(coupon.category, entry.product.grupo)
+                ? Number(coupon.percent)
+                : 0,
+            legacyParts: productLines.map((line) => ({
+              quantity: line.cantidad,
+              percentage: Number(line.descuentoPorcentaje),
+              subtotal: Number(line.subtotalCentavos) / 100,
+              origin: line.descuentoOrigen,
+            })),
+          };
+        }),
+      });
+    } catch (error) {
+      this.logger.warn(
+        `No se pudo preparar la evaluacion sombra: ${error instanceof Error ? error.message : String(error)}`,
+      );
+    }
   }
 
   async revalidate(body: RevalidacionCotizacionWgV3, owner: string) {

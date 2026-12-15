@@ -92,6 +92,8 @@ export interface ReservaLocalCheckoutWg extends OperacionLocalCheckoutWg {
   venceEnMs?: string;
 }
 export interface PagoLocalCheckoutWg extends OperacionLocalCheckoutWg {
+  /** Identidad estable para preparar/consultar sin crear otra intencion. */
+  operacion?: string;
   referencia?: string;
 }
 export interface ErrorLocalCheckoutWg {

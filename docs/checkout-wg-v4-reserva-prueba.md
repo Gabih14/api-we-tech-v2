@@ -32,7 +32,8 @@ ficticios) y comprueba con dos conexiones:
 
 `v4-restart` espera los leases con el reloj de MySQL (hasta 45 s) y comprueba replay
 entre procesos y recuperación de ambos intentos solo por consulta, sin otro ALTA.
-Esperado: `OK v4-exercise: ...` y `OK v4-restart: ...`, exit 0. Escribe 5 filas `test-`.
+Esperado: `OK v4-exercise: ...` y `OK v4-restart: ...`, exit 0. Escribe 4 filas `test-`:
+el presupuesto modificado se rechaza antes de persistir y, por lo tanto, no crea una quinta fila.
 
 ## 2. Reserva única en WG PRUEBA
 

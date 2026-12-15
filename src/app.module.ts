@@ -8,6 +8,7 @@ import { APP_GUARD } from '@nestjs/core';
 import { TiendaModule } from './tienda/tienda.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DiscountRuleModule } from './discount-rules/discount-rule.module';
 
 import { StkItemModule } from './stk-item/stk-item.module';
 import { StkExistenciaModule } from './stk-existencia/stk-existencia.module';
@@ -152,6 +153,7 @@ function getConfiguredRateLimit(
     AdminTaxonomiaModule,
     DevelopmentRoutesModule.register(),
     CheckoutWgV3Module,
+    DiscountRuleModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ErpWriteGuard },

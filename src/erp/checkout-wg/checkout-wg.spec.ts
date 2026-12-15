@@ -528,6 +528,7 @@ describe('intento persistente WG: mock transaccional, sin bases reales', () => {
     ).toBe(false);
     const read = await e.service.iniciarConciliacionPago(e.row.id, OWNER);
     expect(read.adquirido).toBe(true);
+    expect(read.operacion).toBe(op.operacion);
     await e.service.registrarPreparacionPago(e.row.id, OWNER, op.token!, {
       tipo: 'PREPARADO',
       referencia: 'vieja',

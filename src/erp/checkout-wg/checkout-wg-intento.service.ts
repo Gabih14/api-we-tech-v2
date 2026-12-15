@@ -365,6 +365,7 @@ export class CheckoutWgIntentoService {
     consulta: boolean,
   ) {
     let token: string | undefined;
+    let operacion: string | undefined;
     const intento = await this.operar(id, ambito, (row, now) => {
       const esperado: EstadoIntentoCheckoutWg =
         campo === 'reserva'
@@ -379,11 +380,20 @@ export class CheckoutWgIntentoService {
       if (campo === 'pago' && !consulta && !this.reservaVigente(row, now))
         return;
       token = randomUUID();
+      const anteriorPago = campo === 'pago' ? row.pago : null;
+      operacion =
+        campo === 'pago'
+          ? (anteriorPago?.operacion ?? randomUUID())
+          : undefined;
       row[campo] = {
         token,
         modo: consulta ? 'CONSULTA' : campo === 'reserva' ? 'ALTA' : 'PREPARAR',
         leaseHastaMs: String(now + LEASE_MS),
         resultadoHash: null,
+        ...(operacion ? { operacion } : {}),
+        ...(anteriorPago?.referencia
+          ? { referencia: anteriorPago.referencia }
+          : {}),
       };
       if (!consulta)
         row.estado = campo === 'reserva' ? 'RESERVANDO' : 'INICIANDO_PAGO';
@@ -392,6 +402,7 @@ export class CheckoutWgIntentoService {
     return {
       adquirido: token !== undefined,
       ...(token ? { token } : {}),
+      ...(operacion ? { operacion } : {}),
       intento,
     };
   }

@@ -9,6 +9,7 @@ import { DeliveryConfigModule } from '../../delivery-config/delivery-config.modu
 import { CuponModule } from '../../cupon/cupon.module';
 import { CheckoutWgV3Controller } from './checkout-wg-v3.controller';
 import { CheckoutWgV3Service } from './checkout-wg-v3.service';
+import { DiscountRuleModule } from '../../discount-rules/discount-rule.module';
 
 @Module({
   imports: [
@@ -18,6 +19,7 @@ import { CheckoutWgV3Service } from './checkout-wg-v3.service';
     MapsModule,
     DeliveryConfigModule,
     CuponModule,
+    DiscountRuleModule,
   ],
   controllers: [CheckoutWgV3Controller],
   providers: [CheckoutWgV3Service, WgAtributosService],
