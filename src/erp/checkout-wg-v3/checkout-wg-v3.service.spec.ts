@@ -403,5 +403,25 @@ describe('CheckoutWgV3Service', () => {
       ]);
       expect(attributes.leerIdentidades).not.toHaveBeenCalled();
     });
+
+    it('aplica 6.38% por transferencia a todos los colores del Lapiz 3D Hellbot', async () => {
+      const pencil = (id: string) => {
+        const result = filament(id);
+        result.grupo = 'COMPLEMENTOS PARA IMPRESION 3D';
+        return result;
+      };
+      catalog.leer.mockResolvedValue([
+        pencil('HB-LAPIZ3D-BLANCO'),
+        pencil('HB-LAPIZ3D-NEGRO'),
+      ]);
+      const quote = await transfer(
+        { sku: 'HB-LAPIZ3D-BLANCO', cantidad: 1 },
+        { sku: 'HB-LAPIZ3D-NEGRO', cantidad: 10 },
+      );
+      expect(quote.lineas.map((line) => line.descuentoPorcentaje)).toEqual([
+        '6.38',
+        '6.38',
+      ]);
+    });
   });
 });

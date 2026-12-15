@@ -348,6 +348,18 @@ describe('PedidoService recalculo de importes', () => {
       );
     });
 
+    it('aplica 6.38% por transferencia a los colores del Lapiz 3D Hellbot', async () => {
+      preparar();
+      const { pedido } = await comprar([
+        { nombre: 'HB-LAPIZ3D-BLANCO', cantidad: 1 },
+        { nombre: 'HB-LAPIZ3D-NEGRO', cantidad: 3 },
+      ]);
+      expect(pedido.productos.map((p) => p.ajuste_porcentaje)).toEqual([
+        6.38, 6.38,
+      ]);
+      expect(pedido.productos.map((p) => p.subtotal)).toEqual([9362, 28086]);
+    });
+
     it.each([
       [1, 15, 8500],
       [10, 22.72, 77280],

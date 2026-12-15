@@ -26,6 +26,28 @@ describe('StkItemService clave de catálogo', () => {
     expect(producto.variantes[0].promotionalPrice).toBe('8500.00');
   });
 
+  it('publica el precio promocional con 6.38% para el Lapiz 3D Hellbot', () => {
+    const service = Object.create(StkItemService.prototype);
+    const producto = service.armarProducto(
+      'item:HB-LAPIZ3D-BLANCO',
+      [
+        {
+          id: 'HB-LAPIZ3D-BLANCO',
+          idPadre: null,
+          grupo: 'COMPLEMENTOS PARA IMPRESION 3D',
+          descripcion: 'Hellbot | Lapiz 3D Blanco',
+          stkExistencias: [],
+          visible: true,
+          stkPrecios: [
+            { lista: 'MINORISTA', precioVta: '34090', moneda: { id: 'PES' } },
+          ],
+        },
+      ],
+      new Map([['HB-LAPIZ3D-BLANCO', []]]),
+    );
+    expect(producto.variantes[0].promotionalPrice).toBe('31915.06');
+  });
+
   it('no publica promocion para complementos sin descuento diferencial', () => {
     const service = Object.create(StkItemService.prototype);
     const producto = service.armarProducto(

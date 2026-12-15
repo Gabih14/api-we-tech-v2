@@ -66,6 +66,20 @@ describe('complementos', () => {
     expect(getMateComboComponent(item('INS-MATE-BLAN'))).toBe('mate');
     expect(getMateComboComponent(item('INS-BOMB-NEGR'))).toBe('bombilla');
   });
+
+  it.each(['HB-LAPIZ3D-BLANCO', 'HB-LAPIZ3D-NEGRO'])(
+    'aplica 6.38%% fijo al Lapiz 3D Hellbot %s',
+    (id) => {
+      const item = { id, grupo: COMPLEMENT_CATEGORY };
+      expect(getComplementPresentation(item)).toBe('HB-LAPIZ3D');
+      expect(hasComplementDifferentialDiscount(item)).toBe(true);
+      expect(getComplementDiscountPercentage(item, 1)).toBe(6.38);
+      expect(getComplementDiscountPercentage(item, 50)).toBe(6.38);
+      expect(
+        getComplementDiscountPercentage({ ...item, grupo: 'OTROS' }, 1),
+      ).toBe(0);
+    },
+  );
 });
 
 describe('pricing discounts', () => {

@@ -39,6 +39,10 @@ const COMPLEMENT_TIERS: Record<string, number> = {
   'INS-VASO-MILK-GENE': 32.01,
 };
 
+const COMPLEMENT_FIXED_DISCOUNTS: Record<string, number> = {
+  'HB-LAPIZ3D': 6.38,
+};
+
 const COMPLEMENT_PRESENTATIONS: Record<string, string> = {
   'INS-MATE-BLAN': 'INS-MATE-GENE',
   'INS-MATE-NEGR': 'INS-MATE-GENE',
@@ -46,10 +50,14 @@ const COMPLEMENT_PRESENTATIONS: Record<string, string> = {
   'INS-VASO-MILK': 'INS-VASO-MILK-GENE',
 };
 
+const isLapiz3d = (item: ComplementInput): boolean =>
+  item.id.trim().toUpperCase().startsWith('HB-LAPIZ3D-');
+
 export const getComplementPresentation = (
   item: ComplementInput,
 ): string | null => {
   if (!isComplement(item)) return null;
+  if (isLapiz3d(item)) return 'HB-LAPIZ3D';
   if (COMPLEMENT_TIERS[item.id]) return item.id;
   return (
     COMPLEMENT_PRESENTATIONS[item.id] ??
@@ -61,7 +69,11 @@ export const hasComplementDifferentialDiscount = (
   item: ComplementInput,
 ): boolean => {
   const presentation = getComplementPresentation(item);
-  return presentation !== null && COMPLEMENT_TIERS[presentation] !== undefined;
+  return (
+    presentation !== null &&
+    (COMPLEMENT_TIERS[presentation] !== undefined ||
+      COMPLEMENT_FIXED_DISCOUNTS[presentation] !== undefined)
+  );
 };
 
 export const getComplementDiscountPercentage = (
@@ -70,6 +82,8 @@ export const getComplementDiscountPercentage = (
 ): number => {
   const presentation = getComplementPresentation(item);
   if (!presentation) return 0;
+  const fixedDiscount = COMPLEMENT_FIXED_DISCOUNTS[presentation];
+  if (fixedDiscount !== undefined) return fixedDiscount;
   const differentialDiscount = COMPLEMENT_TIERS[presentation];
   if (differentialDiscount === undefined) return 0;
   return quantity >= 10 ? differentialDiscount : 15;

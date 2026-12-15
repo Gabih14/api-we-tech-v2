@@ -3,8 +3,9 @@
 El servidor calcula los descuentos de `COMPLEMENTOS PARA IMPRESION 3D` al crear
 el pedido. En pagos `online` no se aplican estas promociones automaticas.
 
-Solo las presentaciones de la tabla tienen 15% base. Desde 10 unidades de la misma
-presentacion, incluyendo colores y lineas repetidas, el porcentaje **reemplaza** al 15%:
+Solo las presentaciones de la tabla tienen descuento por cantidad. Desde 10 unidades
+de la misma presentacion, incluyendo colores y lineas repetidas, el porcentaje
+**reemplaza** al 15%:
 
 | Presentacion                  | Descuento |
 | ----------------------------- | --------: |
@@ -19,6 +20,12 @@ presentacion, incluyendo colores y lineas repetidas, el porcentaje **reemplaza**
 Las capacidades de vaso se cuentan por separado. Los demas complementos no tienen
 descuento automatico y conservan su precio original. El mapeo de SKU/padres esta en
 `src/pricing/discounts.ts`.
+
+## Lapiz 3D Hellbot
+
+Los SKU que empiezan con `HB-LAPIZ3D-` (incluidos todos sus colores) tienen un
+descuento fijo de 6,38% por transferencia, sin minimo de unidades. El catalogo
+publica el precio promocional calculado con ese porcentaje.
 
 ## Combo automatico
 

@@ -10,7 +10,9 @@ import { StkFamilia } from 'src/stk_familia/entities/stk_familia.entity';
 import { StkPrecioService } from 'src/stk-precio/stk-precio.service';
 import { DeliveryConfigService } from '../delivery-config/delivery-config.service';
 import {
+  BASE_FILAMENT_DISCOUNT,
   FILAMENT_CATEGORIES,
+  getComplementDiscountPercentage,
   hasComplementDifferentialDiscount,
 } from '../pricing/discounts';
 
@@ -85,7 +87,7 @@ export interface CatalogoVariante {
   precioVtaCotizadoMin: string | null;
   /** Precio de la lista "MINORISTA CON IVA" cotizado; cae al precio normal si no existe. */
   invoicePrice: string | null;
-  /** Precio con el 15% base por transferencia; null si no tiene promocion base. */
+  /** Precio promocional por transferencia; null si no tiene promocion. */
   promotionalPrice: string | null;
   /** Precio de la lista MAYORISTA cotizado. */
   wholesalePrice?: string | null;
@@ -722,11 +724,19 @@ export class StkItemService {
         const precio = this.precioCotizadoDeLista(item, 'MINORISTA');
         const invoice =
           this.precioCotizadoDeLista(item, 'MINORISTA CON IVA') ?? precio;
-        const tieneDescuentoBase =
-          (FILAMENT_CATEGORIES as readonly string[]).includes(
-            item.grupo?.trim().toUpperCase() ?? '',
-          ) || hasComplementDifferentialDiscount(item);
-        const promo = precio != null && tieneDescuentoBase ? precio * 0.85 : null;
+        const esFilamento = (FILAMENT_CATEGORIES as readonly string[]).includes(
+          item.grupo?.trim().toUpperCase() ?? '',
+        );
+        const tieneDescuentoComplemento =
+          hasComplementDifferentialDiscount(item);
+        const tieneDescuentoBase = esFilamento || tieneDescuentoComplemento;
+        const descuentoBase = esFilamento
+          ? BASE_FILAMENT_DISCOUNT * 100
+          : getComplementDiscountPercentage(item, 1);
+        const promo =
+          precio != null && tieneDescuentoBase
+            ? precio * (1 - descuentoBase / 100)
+            : null;
         const includeVariantWholesale =
           includeWholesale &&
           (FILAMENT_CATEGORIES as readonly string[]).includes(item.grupo ?? '');
