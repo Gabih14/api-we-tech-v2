@@ -1,4 +1,10 @@
-import { Injectable } from '@nestjs/common';
+import {
+  Injectable,
+  Optional,
+  ServiceUnavailableException,
+} from '@nestjs/common';
+import { CheckoutWgFinancieroService } from './checkout-wg-financiero.service';
+import type { PagoVerificadoCheckoutWg } from './checkout-wg-financiero.entity';
 import { CheckoutWgIntentoService } from './checkout-wg-intento.service';
 import type { ResultadoPreparacionPagoWg } from './checkout-wg.types';
 import {
@@ -13,14 +19,25 @@ type ReclamoPago = Awaited<
 
 /**
  * Coordinador aislado V5. Reclama una unica operacion durable del intento V4;
- * nunca registra cobros ni interpreta una preparacion como pago confirmado.
+ * La preparacion nunca acredita fondos. Una entrada interna distinta registra
+ * exclusivamente evidencias acreditadas por un futuro verificador de confianza.
  */
 @Injectable()
 export class CheckoutWgPagoService {
   constructor(
     private readonly intentos: CheckoutWgIntentoService,
     private readonly proveedor: PagoWgPort,
+    @Optional() private readonly financiero?: CheckoutWgFinancieroService,
   ) {}
+
+  /** El futuro verificador invoca esto despues de acreditar el pago, aun en mantenimiento. */
+  registrarVerificado(evidencia: PagoVerificadoCheckoutWg) {
+    if (!this.financiero)
+      throw new ServiceUnavailableException(
+        'Persistencia financiera WG no configurada',
+      );
+    return this.financiero.registrarVerificado(evidencia);
+  }
 
   async preparar(ambito: string, intentoId: string) {
     this.exigirHabilitado();
