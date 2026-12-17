@@ -63,6 +63,7 @@ describe('PedidoService recalculo de importes', () => {
     }),
   };
   const stockService = {
+    findOne: jest.fn(),
     reservarStock: jest.fn(async () => 'DEPOSITO'),
     reservarStockLote: jest.fn(async (solicitudes, contexto) =>
       solicitudes.map((solicitud) => ({
@@ -326,6 +327,97 @@ describe('PedidoService recalculo de importes', () => {
           ...opciones,
         }),
       );
+
+    it('lee stock real tras la reserva y tras el comprobante en ese orden', async () => {
+      preparar();
+      const logSpy = jest.spyOn(Logger.prototype, 'log').mockImplementation();
+      try {
+        stockService.findOne.mockImplementation(async () => ({
+          cantidad: vtaComprobanteService.crearDesdePedido.mock.calls.length
+            ? '18.0000'
+            : '19.0000',
+          comprometido: '1.0000',
+        }));
+        const { pedido } = await comprar([
+          { nombre: 'HB-LAPIZ3D-BLANCO', cantidad: 1 },
+        ]);
+        const observaciones = logSpy.mock.calls
+          .map(([msg]) => String(msg))
+          .filter((msg) => msg.startsWith('STOCK_PEDIDO_OBSERVADO '))
+          .map((msg) =>
+            JSON.parse(msg.slice('STOCK_PEDIDO_OBSERVADO '.length)),
+          );
+        expect(observaciones).toEqual([
+          expect.objectContaining({
+            pedido: pedido.external_id,
+            etapa: 'DESPUES_RESERVA',
+            item: 'HB-LAPIZ3D-BLANCO',
+            deposito: 'DEPOSITO',
+            cantidad: '19.0000',
+            comprometido: '1.0000',
+            comprobante: null,
+          }),
+          expect.objectContaining({
+            pedido: pedido.external_id,
+            etapa: 'DESPUES_COMPROBANTE',
+            cantidad: '18.0000',
+            comprometido: '1.0000',
+            comprobante: { tipo: 'FX', numero: 'X 1' },
+          }),
+        ]);
+        expect(stockService.findOne).toHaveBeenCalledTimes(2);
+        expect(stockService.findOne).toHaveBeenCalledWith(
+          'HB-LAPIZ3D-BLANCO',
+          'DEPOSITO',
+        );
+        expect(stockService.liberarStockLote).not.toHaveBeenCalled();
+      } finally {
+        logSpy.mockRestore();
+      }
+    });
+
+    it('un fallo de lectura diagnostica no impide crear el pedido ni libera stock', async () => {
+      preparar();
+      stockService.findOne.mockRejectedValue(new Error('lectura fallida'));
+      const { pedido } = await comprar([
+        { nombre: 'HB-LAPIZ3D-BLANCO', cantidad: 1 },
+      ]);
+      expect(pedido.comprobante_numero).toBe('X 1');
+      expect(stockService.findOne).toHaveBeenCalledTimes(2);
+      expect(
+        warnSpy.mock.calls.filter(([msg]) =>
+          String(msg).startsWith('STOCK_PEDIDO_LECTURA_FALLIDA '),
+        ),
+      ).toHaveLength(2);
+      expect(stockService.liberarStockLote).not.toHaveBeenCalled();
+    });
+
+    it('no agrega estas lecturas al crear un pedido online', async () => {
+      preparar();
+      await comprar([{ nombre: 'HB-LAPIZ3D-BLANCO', cantidad: 1 }], {
+        metodo_pago: 'online',
+      });
+      expect(stockService.findOne).not.toHaveBeenCalled();
+    });
+
+    it('lee una vez cada SKU y deposito aunque existan renglones repetidos', async () => {
+      const reservas = [
+        { item: 'INS-MATE-BLAN', deposito: 'GARAGE', cantidad: 1 },
+        { item: 'INS-MATE-BLAN', deposito: 'GARAGE', cantidad: 2 },
+        { item: 'INS-MATE-BLAN', deposito: 'LOCAL', cantidad: 1 },
+        { item: 'ENVIO', deposito: 'ENV', cantidad: 1 },
+      ];
+      await (service as any).registrarStockObservado(
+        (service as any).erpResolver.resolver('NG'),
+        'pedido-test',
+        reservas,
+        'DESPUES_RESERVA',
+      );
+      expect(stockService.findOne.mock.calls).toEqual([
+        ['INS-MATE-BLAN', 'GARAGE'],
+        ['INS-MATE-BLAN', 'LOCAL'],
+      ]);
+    });
 
     it.each(['transfer', 'online'] as const)(
       'aplica 6,38%% a todos los colores de lapiz 3D solo por transferencia: %s',
@@ -615,7 +707,7 @@ describe('PedidoService recalculo de importes', () => {
         ];
         if (accion === 'aprobar') {
           await service.aprobarTransferencia(pedido.external_id);
-          expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
+          expect(stockService.confirmarStockLote).toHaveBeenCalledTimes(1);
           expect(stockService.liberarStockLote).not.toHaveBeenCalled();
         } else {
           await service.cancelarPedidoPendiente(pedido.external_id);
@@ -2911,7 +3003,7 @@ describe('PedidoService recalculo de importes', () => {
     ).not.toHaveBeenCalled();
   });
 
-  it('aprueba una transferencia sin modificar stock administrado por gestion', async () => {
+  it('aprueba una transferencia liberando solo el compromiso', async () => {
     const pedido = {
       id: 900,
       erp_camino: 'NG',
@@ -2941,7 +3033,7 @@ describe('PedidoService recalculo de importes', () => {
       'X 00001 00000001',
       pedido,
     );
-    expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
+    expect(stockService.confirmarStockLote).toHaveBeenCalledTimes(1);
     expect(stockService.reservarStockLote).not.toHaveBeenCalled();
     expect(stockService.restaurarStockConfirmadoLote).not.toHaveBeenCalled();
     expect(stockService.liberarStockLote).not.toHaveBeenCalled();
@@ -2974,7 +3066,7 @@ describe('PedidoService recalculo de importes', () => {
     expect(createRepo.save).not.toHaveBeenCalled();
   });
 
-  it('no mueve stock si falla el guardado de la aprobacion de transferencia', async () => {
+  it('repone el compromiso si falla el guardado de la aprobacion de transferencia', async () => {
     const pedido = {
       id: 902,
       erp_camino: 'NG',
@@ -2994,12 +3086,31 @@ describe('PedidoService recalculo de importes', () => {
       service.aprobarTransferencia(pedido.external_id),
     ).rejects.toThrow('fallo guardando pedido');
 
-    expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
-    expect(stockService.restaurarStockConfirmadoLote).not.toHaveBeenCalled();
+    expect(stockService.confirmarStockLote).toHaveBeenCalledTimes(1);
+    expect(stockService.restaurarStockConfirmadoLote).toHaveBeenCalledTimes(1);
     expect(stockService.liberarStockLote).not.toHaveBeenCalled();
   });
 
-  it('aprueba una transferencia historica sin tocar stock', async () => {
+  it.each([false, true])('compensa solo movimientos nuevos si falla el commit de aprobacion (yaConfirmada=%s)', async (yaConfirmada) => {
+    const pedido = {
+      id: 906, erp_camino: 'NG', external_id: 'pedido-commit-fallido', estado: 'PENDIENTE',
+      metodo_pago: 'transfer', comprobante_tipo: 'FX', comprobante_numero: 'X 1',
+      productos: [{ nombre: 'ITEM-1', cantidad: 1, deposito_reserva: 'GARAGE' }],
+    };
+    createRepo.findOne.mockResolvedValue(pedido);
+    stockService.confirmarStockLote.mockResolvedValueOnce([
+      { item: 'ITEM-1', cantidad: 1, depositoReserva: 'GARAGE', yaConfirmada } as any,
+    ]);
+    createRepo.manager.transaction.mockImplementationOnce(async (callback) => {
+      await callback({ getRepository: () => createRepo });
+      throw new Error('fallo commit');
+    });
+    await expect(service.aprobarTransferencia(pedido.external_id)).rejects.toThrow('fallo commit');
+    expect(stockService.restaurarStockConfirmadoLote).toHaveBeenCalledTimes(yaConfirmada ? 0 : 1);
+    expect(stockService.liberarStockLote).not.toHaveBeenCalled();
+  });
+
+  it('confirma el compromiso al aprobar una transferencia historica', async () => {
     const pedido = {
       id: 905,
       erp_camino: 'NG',
@@ -3023,7 +3134,7 @@ describe('PedidoService recalculo de importes', () => {
     expect(createRepo.save).toHaveBeenCalledWith(
       expect.objectContaining({ estado: 'APROBADO' }),
     );
-    expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
+    expect(stockService.confirmarStockLote).toHaveBeenCalledTimes(1);
     expect(stockService.restaurarStockConfirmadoLote).not.toHaveBeenCalled();
     expect(stockService.liberarStockLote).not.toHaveBeenCalled();
   });
@@ -3331,7 +3442,7 @@ describe('PedidoService recalculo de importes', () => {
     await expect(primeraAprobacion).resolves.toMatchObject({
       pedido: expect.objectContaining({ estado: 'APROBADO' }),
     });
-    expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
+    expect(stockService.confirmarStockLote).toHaveBeenCalledTimes(1);
     expect(stockService.liberarStockLote).not.toHaveBeenCalled();
   });
   describe('D1 corte y pagos tard?os', () => {

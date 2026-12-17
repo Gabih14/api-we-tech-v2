@@ -464,6 +464,14 @@ export class PedidoService {
       })),
       { externalId },
     );
+    if (metodoPago === 'transfer') {
+      await this.registrarStockObservado(
+        erp,
+        externalId,
+        reservas,
+        'DESPUES_RESERVA',
+      );
+    }
     reservas.forEach((reserva, index) => {
       productosValidados[index].deposito_reserva = reserva.deposito;
     });
@@ -567,6 +575,13 @@ export class PedidoService {
       try {
         const comp =
           await erp.crearComprobante(pedidoGuardado);
+        await this.registrarStockObservado(
+          erp,
+          externalId,
+          reservas,
+          'DESPUES_COMPROBANTE',
+          { tipo: comp.tipo, numero: comp.comprobante },
+        );
         pedidoGuardado.comprobante_tipo = comp.tipo;
         pedidoGuardado.comprobante_numero = comp.comprobante;
         await this.pedidoRepo.save(pedidoGuardado);
@@ -1824,6 +1839,7 @@ export class PedidoService {
     let pedido!: Pedido;
     let comprobanteCreado!: { tipo: string; comprobante: string };
     let aprobacionNueva = false;
+    let stockConfirmado: StockConfirmado[] = [];
 
     try {
       await this.pedidoRepo.manager.transaction(async (manager) => {
@@ -1899,11 +1915,31 @@ export class PedidoService {
           comprobante: pedido.comprobante_numero,
         };
 
-        // El sistema de gestion se encarga del stock de las transferencias.
+        // La API libera el compromiso; la existencia queda a cargo de gestion.
+        stockConfirmado = await erp.confirmarStockLote(
+          pedido.productos.map((producto) => ({
+            item: producto.nombre,
+            cantidad: producto.cantidad,
+            deposito: producto.deposito_reserva ?? undefined,
+          })),
+          pedido.stock_reserva_id ?? undefined,
+        );
         pedido.estado = 'APROBADO';
         pedido.aprobado = new Date();
         pedido = await pedidoRepo.save(pedido);
         aprobacionNueva = true;
+      }).catch(async (error) => {
+        const movimientosNuevos = stockConfirmado.filter((movimiento) => !movimiento.yaConfirmada);
+        if (movimientosNuevos.length) {
+          try {
+            await this.erpResolver.resolver(pedido.erp_camino).restaurarStockConfirmadoLote(
+              movimientosNuevos, pedido.stock_reserva_id ?? undefined,
+            );
+          } catch {
+            this.logger.error('No se pudo compensar el compromiso de la transferencia ' + externalId);
+          }
+        }
+        throw error;
       });
 
       if (!aprobacionNueva) {
@@ -1915,8 +1951,57 @@ export class PedidoService {
       this.transferenciasEnAprobacion.delete(externalId);
     }
 
+    this.registrarStockAlAprobarPedido(externalId, stockConfirmado, 'TRANSFERENCIA');
     await this.notificarPedidoAprobado(pedido);
     return { pedido, comprobante: comprobanteCreado };
+  }
+
+  private async registrarStockObservado(
+    erp: NgErpOperations,
+    externalId: string,
+    reservas: StockReservado[],
+    etapa: 'DESPUES_RESERVA' | 'DESPUES_COMPROBANTE',
+    comprobante?: { tipo: string; numero: string },
+  ): Promise<void> {
+    // Lecturas nuevas fuera de la transaccion de reserva. Son observaciones;
+    // otros procesos pueden mover stock entre una etapa y la siguiente.
+    const unicas = new Map<string, StockReservado>();
+    for (const reserva of reservas) {
+      if (reserva.item.startsWith('ENV')) continue;
+      unicas.set(JSON.stringify([reserva.item, reserva.deposito]), reserva);
+    }
+    await Promise.all(
+      [...unicas.values()].map(async (reserva) => {
+        const contexto = {
+          pedido: externalId,
+          etapa,
+          item: reserva.item,
+          deposito: reserva.deposito,
+          reserva_id: reserva.reservaId ?? null,
+          comprobante: comprobante ?? null,
+          lectura_iniciada_en: new Date().toISOString(),
+        };
+        try {
+          const existencia = await erp.leerExistencia(
+            reserva.item,
+            reserva.deposito,
+          );
+          this.logger.log(
+            `STOCK_PEDIDO_OBSERVADO ${JSON.stringify({
+              ...contexto,
+              lectura_finalizada_en: new Date().toISOString(),
+              cantidad: existencia.cantidad,
+              comprometido: existencia.comprometido,
+            })}`,
+          );
+        } catch {
+          // Un fallo de diagnostico no rechaza el pedido ni dispara liberaciones.
+          this.logger.warn(
+            `STOCK_PEDIDO_LECTURA_FALLIDA ${JSON.stringify(contexto)}`,
+          );
+        }
+      }),
+    );
   }
 
   private registrarStockAlCrearPedido(
@@ -1940,7 +2025,7 @@ export class PedidoService {
   private registrarStockAlAprobarPedido(
     externalId: string,
     confirmaciones: StockConfirmado[],
-    origen: 'NAVE' | 'RECUPERACION',
+    origen: 'NAVE' | 'RECUPERACION' | 'TRANSFERENCIA',
   ): void {
     if (!confirmaciones.length) return;
 
