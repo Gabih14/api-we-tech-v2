@@ -26,6 +26,9 @@ export class Pedido {
   @Column()
   external_id: string; // ID de Nave
 
+  @Column({ type: 'char', length: 64, nullable: true, select: false })
+  consumidor_hash: string | null;
+
   @Column({ type: 'enum', enum: [...ERP_CAMINOS], default: 'NG' })
   erp_camino: ErpCamino;
 

@@ -327,6 +327,26 @@ describe('PedidoService recalculo de importes', () => {
         }),
       );
 
+    it.each(['transfer', 'online'] as const)(
+      'aplica 6,38%% a todos los colores de lapiz 3D solo por transferencia: %s',
+      async (metodo_pago) => {
+        preparar();
+        const { pedido } = await comprar(
+          [
+            { nombre: 'HB-LAPIZ3D-BLANCO', cantidad: 1 },
+            { nombre: 'HB-LAPIZ3D-NEGRO', cantidad: 10 },
+          ],
+          { metodo_pago },
+        );
+        expect(pedido.productos.map((p) => p.ajuste_porcentaje)).toEqual(
+          metodo_pago === 'transfer' ? [6.38, 6.38] : [null, null],
+        );
+        expect(pedido.productos.map((p) => p.subtotal)).toEqual(
+          metodo_pago === 'transfer' ? [9362, 93620] : [10000, 100000],
+        );
+      },
+    );
+
     it('suma colores y lineas repetidas pero separa capacidades de vaso', async () => {
       preparar();
       const { pedido } = await comprar([
@@ -607,6 +627,15 @@ describe('PedidoService recalculo de importes', () => {
         }
       },
     );
+  });
+
+  it.each(['online', 'transfer'] as const)('guarda la propiedad con el INSERT NG %s, sin delegarla al body', async metodo_pago => {
+    stkItemRepo.findOne.mockResolvedValue(itemConPrecio('ITEM', '100'));
+    vtaComprobanteService.crearDesdePedido.mockResolvedValue({ tipo: 'FX', comprobante: 'X 1' });
+    const owner = 'a'.repeat(64);
+    await service.crear(dtoBase({ metodo_pago, total: 100, productos: [{ nombre: 'ITEM', cantidad: 1 }] }), owner);
+    expect(createRepo.create).toHaveBeenCalledWith(expect.objectContaining({ consumidor_hash: owner, erp_camino: 'NG' }));
+    expect(createRepo.save).toHaveBeenCalledWith(expect.objectContaining({ consumidor_hash: owner }));
   });
 
   it('recalcula precio en pesos y redondea normal al peso', async () => {

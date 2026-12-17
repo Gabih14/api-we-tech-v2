@@ -11,10 +11,15 @@ import {
   NotFoundException,
   Query,
   ValidationPipe,
+  Req,
+  Header,
 } from '@nestjs/common';
 import { CancelarPedidoDto } from './dto/cancelar-pedido.dto';
 import { RecuperarPedidoDto } from './dto/recuperar-pedido.dto';
 import { PedidoService } from './pedido.service';
+import { TiendaGuard } from '../tienda/tienda.guard';
+import type { TiendaRequest } from '../tienda/tienda-context.service';
+import { pedidoConsumidor } from './pedido-consumidor.dto';
 import type { Pedido } from './entities/pedido.entity';
 import { CreatePedidoDto } from './dto/create-pedido.dto';
 import { ApiTokenGuard } from '../common/guards/api-token.guard';
@@ -31,7 +36,7 @@ import {
   rateLimitValue,
 } from '../common/rate-limit/rate-limit.config';
 
-function respuestaPedido({ erp_camino: _caminoInterno, ...pedido }: Pedido) {
+function respuestaPedido({ erp_camino: _caminoInterno, consumidor_hash: _propietario, ...pedido }: Pedido) {
   return pedido;
 }
 
@@ -41,7 +46,9 @@ export class PedidoController {
   constructor(private readonly pedidoService: PedidoService) {}
 
   @Post()
-  @AuthType('default')
+  @AuthType('public')
+  @UseGuards(TiendaGuard)
+  @Header('Cache-Control', 'no-store')
   @Throttle({
     default: {
       ttl: rateLimitValue(RATE_LIMIT_TTL_MS, DEFAULT_RATE_LIMIT_TTL_MS),
@@ -51,9 +58,9 @@ export class PedidoController {
       ),
     },
   })
-  async crear(@Body() dto: CreatePedidoDto) {
-    const { pedido, naveUrl } = await this.pedidoService.crear(dto);
-    return { pedido: respuestaPedido(pedido), naveUrl };
+  async crear(@Body() dto: CreatePedidoDto, @Req() req: TiendaRequest) {
+    const { pedido, naveUrl } = await this.pedidoService.crear(dto, req.tienda!.propietario);
+    return { pedido: pedidoConsumidor(pedido), naveUrl };
   }
 
   @Post('nave-webhook')
@@ -91,15 +98,17 @@ export class PedidoController {
   }
 
   @Get(':externalId')
-  @AuthType('read')
-  async getByExternalId(@Param('externalId') externalId: string) {
-    const pedido = await this.pedidoService.encontrarPorExternalId(externalId);
+  @AuthType('public')
+  @UseGuards(TiendaGuard)
+  @Header('Cache-Control', 'no-store')
+  async getByExternalId(@Param('externalId') externalId: string, @Req() req: TiendaRequest) {
+    const pedido = await this.pedidoService.encontrarPropio(externalId, req.tienda!.propietario);
     if (!pedido) {
       throw new NotFoundException(
-        `Pedido con external_id ${externalId} no encontrado.`,
+        'Pedido no disponible.',
       );
     }
-    return respuestaPedido(pedido);
+    return pedidoConsumidor(pedido);
   }
 
   @Post(':externalId/cancelar')

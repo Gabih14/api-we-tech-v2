@@ -330,7 +330,7 @@ export class VtaClienteService {
   }
 
   async findCheckoutSummary(cuit: string) {
-    const cuitConGuiones = this.formatearNumeroDocumento(cuit) ?? cuit;
+    const formateado = this.formatearNumeroDocumento(cuit) ?? cuit;
     const select = {
       id: true,
       razonSocial: true,
@@ -341,25 +341,20 @@ export class VtaClienteService {
       cpa: true,
       observaciones: true,
     } as const;
-    const cliente =
-      (await this.repo.findOne({ select, where: { id: cuit } })) ??
-      (await this.repo.findOne({
-        select,
-        where: { id: cuitConGuiones },
-      }));
+    const cliente = (await this.repo.findOne({ select, where: { id: cuit } })) ??
+      (await this.repo.findOne({ select, where: { id: formateado } }));
     if (!cliente) return null;
-
     const direccionLink =
       (await this.findDireccionLink(cuit)) ??
-      (cuitConGuiones !== cuit
-        ? await this.findDireccionLink(cuitConGuiones)
-        : null);
+      (formateado !== cuit ? await this.findDireccionLink(formateado) : null);
     const { calle, numero, ciudad, codigoPostal } =
       this.separarDireccionCliente(cliente);
-
+    const hints = this.ocultarContactoCheckout(cliente.email, cliente.telefono);
     return {
       razonSocial: cliente.razonSocial,
-      ...this.ocultarContactoCheckout(cliente.email, cliente.telefono),
+      emailHint: hints.email,
+      telefonoHint: hints.telefono,
+      observaciones: cliente.observaciones ?? null,
       direccionSeparada: { calle, numero, ciudad, codigoPostal },
       direccionLink: direccionLink
         ? {
@@ -369,7 +364,6 @@ export class VtaClienteService {
               : {}),
           }
         : null,
-      observaciones: cliente.observaciones,
     };
   }
 

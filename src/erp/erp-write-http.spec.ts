@@ -34,7 +34,7 @@ describe('D1 HTTP con controladores reales y persistencia simulada', () => {
       new ErpWriteGuard(),
       new ApiTokenGuard(
         new Reflector(),
-        new ConfigService({ API_TOKEN: 'local', WRITE_API_TOKEN: 'local' }),
+        new ConfigService({ API_TOKEN: 'exposed-public', DASHBOARD_API_TOKEN: 'local', WRITE_API_TOKEN: 'local' }),
       ),
     );
     await app.init();

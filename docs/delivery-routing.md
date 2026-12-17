@@ -1,5 +1,10 @@
 # Cotizacion de delivery
 
+> Esta guía describe el comportamiento NG existente. Para el checkout WG, ver la
+> [auditoría y propuesta Full Stack del 13/12/2026](checkout-wg-direcciones-envios-contrato-y-plan.md).
+> Sus contratos y validaciones están propuestos, no implementados. No ejecutar los SQL históricos
+> mencionados aquí como parte de esa planificación; la transición debe conservar el checkout NG.
+
 La cotizacion se obtiene con:
 
 ```http

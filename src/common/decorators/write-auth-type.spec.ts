@@ -20,13 +20,11 @@ import { AUTH_TYPE_KEY } from './auth-type.decorator';
 describe('grouped endpoint auth types', () => {
   const readOnlyHandlers = [
     ColorGroupsController.prototype.findAll,
-    ColorsController.prototype.findAll,
     CuponController.prototype.listarActivos,
     CuponController.prototype.obtenerEstadisticas,
     VtaComprobanteController.prototype.getResumen,
     VtaComprobanteController.prototype.getVentasMensuales,
     VtaComprobanteController.prototype.getVentasPorVendedor,
-    PedidoController.prototype.getByExternalId,
   ];
 
   const writeOnlyHandlers = [

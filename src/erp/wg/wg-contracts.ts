@@ -1,5 +1,15 @@
 import type { ClientePedidoERP } from '../contracts/pedido-erp';
 
+// D2.1: contratos internos, todavía sin consumidores ni despacho HTTP.
+export type {
+  PedidoD2Wg,
+  DocumentoD2Wg,
+  ComprobanteVigenteD2Wg,
+  SolicitudLiberarD2Wg,
+  SolicitudCancelarD2Wg,
+  ResultadoD2Wg,
+} from './wg-d2-contracts';
+
 export interface RenglonWg {
   item: string;
   cantidad: number;

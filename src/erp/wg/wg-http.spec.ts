@@ -79,7 +79,11 @@ describe('Contrato WG sobre HTTP simulado', () => {
   function altaAdapter(config: Record<string, string> = {}) {
     const wg = adapter(config);
     // Estos casos ejercitan el POST; el preflight histórico se prueba por separado.
-    jest.spyOn(wg, 'consultarPedido').mockRejectedValue(new WgApiError('definitivo', 'recurso inexistente', 404));
+    jest
+      .spyOn(wg, 'consultarPedido')
+      .mockRejectedValue(
+        new WgApiError('definitivo', 'recurso inexistente', 404),
+      );
     return wg;
   }
 
@@ -134,6 +138,89 @@ describe('Contrato WG sobre HTTP simulado', () => {
       expect(headers['x-wetech-service-token']).toBe(token);
       expect(headers.authorization).toBeUndefined();
     }
+  });
+
+  it('lee paginas de catalogo con lista explicita solo por GET, sin desde', async () => {
+    responder = (_req, res) =>
+      json(res, 200, { total: 0, pagina: 2, porPagina: 200, items: [] });
+    const client = new WgApiClient(
+      new ConfigService({ WG_API_URL: baseUrl, WG_API_TOKEN: token }),
+    );
+    await client.leerItems(2, 200, 'MAYORISTA');
+    expect(requests).toHaveLength(1);
+    expect(requests[0]).toMatchObject({
+      method: 'GET',
+      url: '/api/servicio/items?lista=MAYORISTA&pagina=2&porPagina=200',
+    });
+    expect(requests[0].headers['x-wetech-service-token']).toBe(token);
+  });
+
+  it.each([401, 403, 429, 500, 503])(
+    'catalogo clasifica HTTP %s sin reintentar ni escribir',
+    async (status) => {
+      responder = (_req, res) => json(res, status, {});
+      const client = new WgApiClient(
+        new ConfigService({ WG_API_URL: baseUrl, WG_API_TOKEN: token }),
+      );
+      await expect(client.leerItems(1, 200, 'MINORISTA')).rejects.toMatchObject(
+        { status },
+      );
+      expect(requests).toHaveLength(1);
+      expect(requests[0].method).toBe('GET');
+    },
+  );
+
+  it('catalogo trata timeout como lectura recuperable', async () => {
+    responder = () => undefined;
+    const client = new WgApiClient(
+      new ConfigService({
+        WG_API_URL: baseUrl,
+        WG_API_TOKEN: token,
+        WG_API_TIMEOUT_MS: 20,
+      }),
+    );
+    await expect(client.leerItems(1, 200, 'MINORISTA')).rejects.toMatchObject({
+      clase: 'recuperable',
+    });
+  });
+
+  it('catalogo no evade un error TLS ni expone el token', async () => {
+    const transporte = jest.spyOn(axios, 'create').mockReturnValue({
+      request: jest
+        .fn()
+        .mockRejectedValue({
+          isAxiosError: true,
+          code: 'CERT_HAS_EXPIRED',
+          config: { headers: { 'X-Wetech-Service-Token': token } },
+        }),
+    } as unknown as AxiosInstance);
+    try {
+      const client = new WgApiClient(
+        new ConfigService({
+          WG_API_URL: 'https://wg.example.invalid',
+          WG_API_TOKEN: token,
+        }),
+      );
+      const error = await client.leerItems(1, 200, 'MINORISTA').catch((e) => e);
+      expect(error).toMatchObject({
+        clase: 'configuracion',
+        motivo: 'verificación TLS fallida',
+      });
+      expect(JSON.stringify(error)).not.toContain(token);
+      expect(requests).toHaveLength(0);
+    } finally {
+      transporte.mockRestore();
+    }
+  });
+
+  it.each([
+    [0, 200],
+    [1, 201],
+    [1.5, 200],
+  ])('rechaza paginacion invalida antes de conectar', (p, n) => {
+    const client = new WgApiClient(new ConfigService());
+    expect(() => client.leerItems(p, n, 'MINORISTA')).toThrow('invalida');
+    expect(requests).toHaveLength(0);
   });
 
   it('usa el endpoint documentado por-id para SKU con barra y trata 404 como ausencia de ítem', async () => {

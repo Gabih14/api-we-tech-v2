@@ -1,3 +1,7 @@
+import { ColorsModule } from '../colors/colors.module';
+import { ColorsController } from '../colors/colors.controller';
+import { WgCatalogoService } from './wg/wg-catalogo.service';
+import { TiendaModule } from '../tienda/tienda.module';
 jest.mock('uuid', () => ({ v4: () => 'pedido-test' }));
 
 import { Global, Module } from '@nestjs/common';
@@ -41,11 +45,12 @@ describe('Grafo Nest ERP (sin conexiones ni scheduler)', () => {
     const module = await Test.createTestingModule({
       imports: [
         ConfigModule.forRoot({ isGlobal: true, ignoreEnvFile: true }),
-        MockDatabaseModule,
+        MockDatabaseModule, TiendaModule,
         PedidoModule,
         StkItemModule,
         StkExistenciaModule,
         SeoModule,
+        ColorsModule,
       ],
     })
       .overrideProvider(ClerkService)
@@ -54,6 +59,8 @@ describe('Grafo Nest ERP (sin conexiones ni scheduler)', () => {
       .useValue({})
       .compile();
     try {
+      expect(module.get(ColorsController)).toBeDefined();
+      expect((module.get(StkItemController) as any).catalogo).toBe(module.get(WgCatalogoService));
       const erp = module.get(AdaptadorERP);
       expect(erp).toBeInstanceOf(NgErpAdapter);
       expect(module.get(ErpResolver).resolver('NG')).toBe(erp);

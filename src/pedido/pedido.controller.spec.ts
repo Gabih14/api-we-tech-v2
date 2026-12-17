@@ -9,7 +9,7 @@ describe('Respuestas de pedidos en E1-2A', () => {
   const pedido = { ...visible, erp_camino: 'NG' };
   const servicio = {
     crear: jest.fn(async () => ({ pedido, naveUrl: 'https://nave.test' })),
-    encontrarPorExternalId: jest.fn(async () => pedido),
+    encontrarPropio: jest.fn(async () => pedido),
     listarParaDashboard: jest.fn(async () => ({
       items: [pedido], total: 1, page: 1, limit: 20,
     })),
@@ -18,11 +18,11 @@ describe('Respuestas de pedidos en E1-2A', () => {
   const controller = new PedidoController(servicio as unknown as PedidoService);
 
   it('mantiene la forma de checkout, detalle, dashboard y respuesta administrativa', async () => {
-    await expect(controller.crear({} as CreatePedidoDto)).resolves.toEqual({
+    await expect(controller.crear({} as CreatePedidoDto, { tienda: { propietario: "a".repeat(64) } } as any)).resolves.toEqual({
       pedido: visible,
       naveUrl: 'https://nave.test',
     });
-    await expect(controller.getByExternalId(pedido.external_id)).resolves.toEqual(visible);
+    await expect(controller.getByExternalId(pedido.external_id, { tienda: { propietario: "a".repeat(64) } } as any)).resolves.toEqual(visible);
     await expect(controller.listarDashboard({})).resolves.toEqual({
       items: [visible], total: 1, page: 1, limit: 20,
     });

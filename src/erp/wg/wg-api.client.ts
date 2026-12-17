@@ -59,7 +59,16 @@ export class WgApiClient {
 
   registrarCobro(externalId: string, cuerpo: CobroWg) {
     validarExternalIdWg(externalId);
-    return this.solicitar('POST', `pedidos/tienda/${encodeURIComponent(externalId)}/cobro`, cuerpo);
+    return this.solicitar(
+      'POST',
+      `pedidos/tienda/${encodeURIComponent(externalId)}/cobro`,
+      cuerpo,
+    );
+  }
+
+  /** Identidad del token: {nombre, permisos, origen, empresa}. */
+  identidad() {
+    return this.solicitar('GET', 'yo');
   }
 
   consultarPedido(externalId: string) {
@@ -77,6 +86,31 @@ export class WgApiClient {
       ? `items/por-id?${new URLSearchParams({ id })}`
       : `items/${encodeURIComponent(id)}`;
     return this.solicitar('GET', ruta);
+  }
+
+  leerItems(
+    pagina: number,
+    porPagina: number,
+    lista: 'MINORISTA' | 'MAYORISTA',
+  ) {
+    if (
+      !Number.isSafeInteger(pagina) ||
+      pagina < 1 ||
+      !Number.isSafeInteger(porPagina) ||
+      porPagina < 1 ||
+      porPagina > 200 ||
+      !['MINORISTA', 'MAYORISTA'].includes(lista)
+    )
+      throw new Error('Consulta de catalogo WG invalida');
+    // Sin desde: los cambios de stock no actualizan ese marcador.
+    return this.solicitar(
+      'GET',
+      `items?${new URLSearchParams({
+        lista,
+        pagina: String(pagina),
+        porPagina: String(porPagina),
+      })}`,
+    );
   }
 
   private conectar() {

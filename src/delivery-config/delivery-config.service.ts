@@ -9,7 +9,10 @@ import { IsNull, Not, Repository } from 'typeorm';
 import { CreateDeliveryConfigDto } from './dto/create-delivery-config.dto';
 import { UpdateDeliveryConfigDto } from './dto/update-delivery-config.dto';
 import { DeliveryConfig } from './entities/delivery-config.entity';
-import { LecturasEnvioERP, type ItemEnvioERP } from '../erp/contracts/lecturas-envio-erp';
+import {
+  LecturasEnvioERP,
+  type ItemEnvioERP,
+} from '../erp/contracts/lecturas-envio-erp';
 import { DeliveryConfigDepartamento } from './entities/delivery-config-departamento.entity';
 
 export interface DeliveryQuote {
@@ -19,6 +22,8 @@ export interface DeliveryQuote {
   moneda: string | null;
   precioVta: number;
   costoTotal: number;
+  /** Decimal autoritativo para consumidores que no pueden usar IEEE-754. */
+  costoTotalExacto: string;
   origen: 'env' | 'delivery_config';
   deliveryConfigId: number | null;
 }
@@ -161,9 +166,9 @@ export class DeliveryConfigService {
     return (
       configs
         .map((config): DeliveryConfigMatch | null => {
-            if (config.kms !== null && Number(config.kms) < distancia) {
-              return null;
-            }
+          if (config.kms !== null && Number(config.kms) < distancia) {
+            return null;
+          }
 
           const specificity = this.obtenerEspecificidad(
             config,
@@ -173,24 +178,22 @@ export class DeliveryConfigService {
           return specificity === null ? null : { config, specificity };
         })
         .filter((match): match is DeliveryConfigMatch => match !== null)
-        .sort(
-          (a, b) => {
-            const kmsA =
-              a.config.kms === null
-                ? Number.POSITIVE_INFINITY
-                : Number(a.config.kms);
-            const kmsB =
-              b.config.kms === null
-                ? Number.POSITIVE_INFINITY
-                : Number(b.config.kms);
+        .sort((a, b) => {
+          const kmsA =
+            a.config.kms === null
+              ? Number.POSITIVE_INFINITY
+              : Number(a.config.kms);
+          const kmsB =
+            b.config.kms === null
+              ? Number.POSITIVE_INFINITY
+              : Number(b.config.kms);
 
-            return (
-              b.specificity - a.specificity ||
-              kmsA - kmsB ||
-              a.config.id - b.config.id
-            );
-          },
-        )[0]?.config ?? null
+          return (
+            b.specificity - a.specificity ||
+            kmsA - kmsB ||
+            a.config.id - b.config.id
+          );
+        })[0]?.config ?? null
     );
   }
 
@@ -207,10 +210,7 @@ export class DeliveryConfigService {
     );
 
     if (configProvincia && tieneDepartamentos) {
-      return configProvincia === provincia &&
-        coincideDepartamento
-        ? 4
-        : null;
+      return configProvincia === provincia && coincideDepartamento ? 4 : null;
     }
     if (tieneDepartamentos) {
       return coincideDepartamento ? 3 : null;
@@ -239,7 +239,9 @@ export class DeliveryConfigService {
     }
   }
 
-  private async buscarItemConPrecio(itemId: string): Promise<ItemEnvioERP | null> {
+  private async buscarItemConPrecio(
+    itemId: string,
+  ): Promise<ItemEnvioERP | null> {
     const item = await this.lecturasEnvio.leerItemEnvio(itemId);
     return item && this.obtenerPrecioMinorista(item) !== null ? item : null;
   }
@@ -258,6 +260,10 @@ export class DeliveryConfigService {
     const precioVta = Number(precio.precioVta);
     const cotizacion =
       precio.moneda?.id === 'DOL' ? Number(precio.moneda.cotizacion || 1) : 1;
+    const costoTotalExacto = this.multiplicarImportesExactos(
+      String(precio.precioVta),
+      precio.moneda?.id === 'DOL' ? String(precio.moneda.cotizacion) : '1',
+    );
 
     return {
       itemId: item.id,
@@ -266,9 +272,25 @@ export class DeliveryConfigService {
       moneda: precio.moneda?.id ?? null,
       precioVta,
       costoTotal: Number((precioVta * cotizacion).toFixed(2)),
+      costoTotalExacto,
       origen,
       deliveryConfigId,
     };
+  }
+
+  private multiplicarImportesExactos(precio: string, factor: string): string {
+    const units = (value: string): bigint => {
+      const match = /^(0|[1-9]\d*)(?:\.(\d{1,4}))?$/.exec(value);
+      if (!match)
+        throw new InternalServerErrorException(
+          'Tarifa de envio no verificable',
+        );
+      return (
+        BigInt(match[1]) * 10000n + BigInt((match[2] ?? '').padEnd(4, '0'))
+      );
+    };
+    const cents = (units(precio) * units(factor) + 500000n) / 1000000n;
+    return `${cents / 100n}.${String(cents % 100n).padStart(2, '0')}`;
   }
 
   private obtenerPrecioMinorista(item: ItemEnvioERP) {
@@ -340,7 +362,7 @@ export class DeliveryConfigService {
     if (dto.departamentos !== undefined || dto.departamento !== undefined) {
       const departamentos =
         dto.departamentos !== undefined
-          ? dto.departamentos ?? []
+          ? (dto.departamentos ?? [])
           : dto.departamento
             ? [dto.departamento]
             : [];

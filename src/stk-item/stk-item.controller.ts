@@ -12,6 +12,7 @@ import { NgErpOperations } from '../erp/ng-erp-operations';
 import { AuthType } from '../common/decorators/auth-type.decorator';
 import { ClerkAuthGuard } from '../auth/clerk-auth.guard';
 import { MayoristaGuard } from '../ecommerce-usuarios/mayorista.guard';
+import { WgCatalogoService } from '../erp/wg/wg-catalogo.service';
 
 @Controller('stk-item')
 export class StkItemController {
@@ -19,6 +20,7 @@ export class StkItemController {
     @Inject(NgErpOperations)
     private readonly erp: NgErpOperations,
     private readonly config: ConfigService,
+    private readonly catalogo: WgCatalogoService,
   ) {}
 
   @Get()
@@ -46,8 +48,9 @@ export class StkItemController {
 
   /** Valores disponibles por clase de atributo, para poblar los selects de filtros. */
   @Get('atributos/facetas')
+  @AuthType('public')
   getFacetasAtributos() {
-    return this.erp.getFacetasAtributos();
+    return this.catalogo.facetas();
   }
 
   /**
@@ -55,7 +58,7 @@ export class StkItemController {
    * (peso, color, etc.) y atributos, para reemplazar el armado manual en la web.
    */
   @Get('catalogo')
-  @AuthType('default', 'dashboard')
+  @AuthType('public')
   getCatalogo(
     @Query('material') material?: string,
     @Query('submaterial') submaterial?: string,
@@ -66,7 +69,7 @@ export class StkItemController {
     @Query('marca') marca?: string,
     @Query('color') color?: string,
   ) {
-    return this.erp.leerCatalogo({
+    return this.catalogo.respuesta({
       material,
       submaterial,
       sublinea,
@@ -99,8 +102,9 @@ export class StkItemController {
     }
 
     return {
+      ...(this.catalogo.esWg() ? { fuente: 'WG' as const, compraHabilitada: false } : {}),
       minimumPurchaseKg,
-      products: await this.erp.leerCatalogo(
+      products: await this.catalogo.leer(
         {
           material,
           submaterial,
@@ -117,6 +121,7 @@ export class StkItemController {
   }
 
   @Get('costo/:distancia')
+  @AuthType('public')
   getCostoEnvio(
     @Param('distancia', ParseFloatPipe) distancia: number,
     @Query('provincia') provincia?: string,
@@ -142,8 +147,8 @@ export class StkItemController {
   }
 
   @Get(':id')
-  findOne(@Param('id') id: string, @Query('atributos') atributos?: string) {
-    const includeAtributos = atributos === 'true' || atributos === '1';
-    return this.erp.leerItem(id, includeAtributos);
+  @AuthType('public')
+  async findOne(@Param('id') id: string) {
+    return this.catalogo.ficha(id);
   }
 }

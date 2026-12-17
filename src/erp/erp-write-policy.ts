@@ -29,6 +29,13 @@ export function exigirEscrituraErp(): void {
 }
 
 export function exigirComprasHabilitadas(): void {
+  if (flag('WG_LECTURAS_ACTIVAS')) {
+    throw new ServiceUnavailableException({
+      code: 'ERR_CATALOGO_WG_SOLO_LECTURA',
+      message: 'Catalogo WG de prueba: las compras no estan habilitadas.',
+      retryable: false,
+    });
+  }
   if (mantenimientoCompras()) {
     throw new ServiceUnavailableException({
       code: 'ERR_TIENDA_MANTENIMIENTO',

@@ -28,4 +28,26 @@ describe('Configuracion ERP E1-1', () => {
       WG_API_ACTIVA: false,
     });
   });
+
+  const catalogo = {
+    WG_LECTURAS_ACTIVAS: 'true',
+    APP_ENV: 'test',
+    ERP_SOLO_LECTURA: 'true',
+    WG_CATALOGO_MONEDA: 'PES',
+    WG_DESPACHO_ACTIVO: 'false',
+  };
+  it('permite solamente el catalogo aislado sin habilitar API de pedidos', () => {
+    expect(validateErpConfig(catalogo).WG_API_ACTIVA).toBe(false);
+  });
+  it.each([
+    { APP_ENV: 'production' },
+    { APP_ENV: undefined },
+    { WG_DESPACHO_ACTIVO: 'true' },
+    { WG_API_ACTIVA: 'true' },
+    { WG_CATALOGO_MONEDA: undefined },
+    { ERP_SOLO_LECTURA: 'false' },
+    { WG_LECTURAS_ACTIVAS: 'flase' },
+  ])('rechaza configuracion insegura/ambigua %j', (extra) => {
+    expect(() => validateErpConfig({ ...catalogo, ...extra })).toThrow();
+  });
 });

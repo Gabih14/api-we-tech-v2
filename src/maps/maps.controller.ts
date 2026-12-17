@@ -1,4 +1,6 @@
-import { Controller, Post, Body, ValidationPipe } from '@nestjs/common';
+import { Controller, Post, Body, ValidationPipe, UseGuards, Header } from '@nestjs/common';
+import { AuthType } from '../common/decorators/auth-type.decorator';
+import { TiendaGuard } from '../tienda/tienda.guard';
 import { MapsService } from './maps.service';
 import { GetDistanceDto } from './dto/get-distance.dto';
 import { Throttle } from '@nestjs/throttler';
@@ -15,6 +17,9 @@ export class MapsController {
   constructor(private readonly mapsService: MapsService) {}
 
   @Post('distance')
+  @AuthType('public')
+  @UseGuards(TiendaGuard)
+  @Header('Cache-Control', 'no-store')
   @Throttle({
     default: {
       ttl: rateLimitValue(RATE_LIMIT_TTL_MS, DEFAULT_RATE_LIMIT_TTL_MS),

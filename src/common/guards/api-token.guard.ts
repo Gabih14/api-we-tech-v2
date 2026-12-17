@@ -1,5 +1,9 @@
-// src/common/guards/api-token.guard.ts
-import { CanActivate, ExecutionContext, Injectable, UnauthorizedException } from '@nestjs/common';
+import {
+  CanActivate,
+  ExecutionContext,
+  Injectable,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { Reflector } from '@nestjs/core';
 import { ConfigService } from '@nestjs/config';
 import {
@@ -14,83 +18,42 @@ export class ApiTokenGuard implements CanActivate {
     private readonly reflector: Reflector,
     private readonly configService: ConfigService,
   ) {}
-
   canActivate(context: ExecutionContext): boolean {
-    const request = context.switchToHttp().getRequest();
-
-    // Tipo de auth requerido por metadata (clase o handler). Default si no hay.
-    const authRequirement =
+    const req = context
+      .switchToHttp()
+      .getRequest<{ headers: { authorization?: string } }>();
+    const metadata =
       this.reflector.getAllAndOverride<AuthTypeRequirement>(AUTH_TYPE_KEY, [
         context.getHandler(),
         context.getClass(),
-      ]) || 'default';
-    const requiredAuthTypes: AuthType[] = Array.isArray(authRequirement)
-      ? authRequirement
-      : [authRequirement];
-
-    // Si es público, permitir el acceso sin token
-    if (requiredAuthTypes.includes('public')) {
-      return true;
-    }
-
-    const authHeader = request.headers['authorization'];
-    if (!authHeader) throw new UnauthorizedException('Falta el header Authorization');
-
-    const [type, token] = authHeader.split(' ');
-    if (type !== 'Bearer' || !token) {
-      throw new UnauthorizedException('Formato inválido. Usa "Bearer <token>"');
-    }
-
-    // Tokens desde variables de entorno
-    const defaultToken = this.configService.get<string>('API_TOKEN');
-    const naveToken = this.configService.get<string>('NAVE_WEBHOOK_TOKEN');
-    const dashboardToken =
-      this.configService.get<string>('DASHBOARD_API_TOKEN') ?? defaultToken;
-    const readToken = this.configService.get<string>('READ_API_TOKEN');
-    const writeToken = this.configService.get<string>('WRITE_API_TOKEN');
-
-    if (requiredAuthTypes.length === 1) {
-      const [requiredAuthType] = requiredAuthTypes;
-
-      if (requiredAuthType === 'default' && token !== defaultToken) {
-        throw new UnauthorizedException('Token inválido para API general');
-      }
-
-      if (requiredAuthType === 'nave' && token !== naveToken) {
-        throw new UnauthorizedException('Token inválido para Nave');
-      }
-
-      if (requiredAuthType === 'dashboard' && token !== dashboardToken) {
-        throw new UnauthorizedException('Token inválido para Dashboard');
-      }
-
-      if (requiredAuthType === 'read' && token !== readToken) {
-        throw new UnauthorizedException('Token invalido para solo lectura');
-      }
-
-      if (requiredAuthType === 'write' && token !== writeToken) {
-        throw new UnauthorizedException('Token invalido para escritura');
-      }
-
-      return true;
-    }
-
-    const tokensByAuthType: Partial<Record<AuthType, string | undefined>> = {
-      default: defaultToken,
-      nave: naveToken,
-      dashboard: dashboardToken,
-      read: readToken,
-      write: writeToken,
+      ]) ?? 'default';
+    const types: AuthType[] = Array.isArray(metadata) ? metadata : [metadata];
+    if (types.includes('public')) return true;
+    const match = /^Bearer ([^\s]+)$/.exec(req.headers.authorization ?? '');
+    if (!match)
+      throw new UnauthorizedException('Credencial de servidor requerida');
+    // API_TOKEN y READ_API_TOKEN publicados por Vite dejan de autorizar rutas privadas.
+    // No hay fallback: una configuracion sin credencial independiente falla cerrada.
+    const exposed = [
+      this.configService.get<string>('API_TOKEN'),
+      this.configService.get<string>('READ_API_TOKEN'),
+    ].filter(Boolean);
+    const privateToken = (name: string) => {
+      const value = this.configService.get<string>(name);
+      return value && !exposed.includes(value) ? value : undefined;
     };
-
+    const accepted: Partial<Record<AuthType, string | undefined>> = {
+      default: privateToken('DASHBOARD_API_TOKEN'),
+      dashboard: privateToken('DASHBOARD_API_TOKEN'),
+      read: privateToken('DASHBOARD_API_TOKEN'),
+      write: privateToken('WRITE_API_TOKEN'),
+      nave: privateToken('NAVE_WEBHOOK_TOKEN'),
+    };
     if (
-      requiredAuthTypes.some(
-        (authType) => token === tokensByAuthType[authType],
-      )
+      !types.some((t) => accepted[t] !== undefined && match[1] === accepted[t])
     ) {
-      return true;
+      throw new UnauthorizedException('Credencial no autorizada');
     }
-
-    throw new UnauthorizedException('Token inválido para este recurso');
+    return true;
   }
 }

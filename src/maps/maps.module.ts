@@ -5,8 +5,9 @@ import { MapsController } from './maps.controller';
 import { ConfigModule } from '@nestjs/config';
 
 @Module({
-  imports: [ConfigModule], 
+  imports: [ConfigModule],
   controllers: [MapsController],
   providers: [MapsService],
+  exports: [MapsService],
 })
 export class MapsModule {}

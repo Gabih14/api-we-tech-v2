@@ -8,7 +8,7 @@ describe('SeoService', () => {
 
   beforeEach(() => {
     getCatalogo.mockReset();
-    service = new SeoService({ leerCatalogo: getCatalogo } as any);
+    service = new SeoService({ leer: getCatalogo } as any);
   });
 
   it('devuelve solo productos con variantes visibles, precio valido e imagen', async () => {
@@ -81,6 +81,27 @@ describe('SeoService', () => {
       { precio: 10000, precioPromocional: 8500 },
     ]);
   });
+
+  it.each(['BLANCO', 'NEGRO'])(
+    'publica el precio por transferencia del lapiz 3D %s',
+    async (color) => {
+      getCatalogo.mockResolvedValue([
+        productoCatalogo({
+          grupo: 'COMPLEMENTOS PARA IMPRESION 3D',
+          variantes: [
+            varianteCatalogo({
+              id: `HB-LAPIZ3D-${color}`,
+              precioVtaCotizadoMin: '34090',
+              promotionalPrice: '31915.06',
+            }),
+          ],
+        }),
+      ]);
+      await expect(service.getProducts()).resolves.toMatchObject([
+        { precio: 34090, precioPromocional: 31915.06 },
+      ]);
+    },
+  );
 
   it('no publica promocion para complementos sin descuento diferencial', async () => {
     getCatalogo.mockResolvedValue([

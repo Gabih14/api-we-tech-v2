@@ -5,8 +5,10 @@ import { ErpWriteGuard } from './erp/erp-write.guard';
 import { ScheduleModule } from '@nestjs/schedule';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { APP_GUARD } from '@nestjs/core';
+import { TiendaModule } from './tienda/tienda.module';
 import { ThrottlerGuard, ThrottlerModule } from '@nestjs/throttler';
 import { TypeOrmModule } from '@nestjs/typeorm';
+import { DiscountRuleModule } from './discount-rules/discount-rule.module';
 
 import { StkItemModule } from './stk-item/stk-item.module';
 import { StkExistenciaModule } from './stk-existencia/stk-existencia.module';
@@ -37,6 +39,7 @@ import { AuthModule } from './auth/auth.module';
 import { StkAtributoModule } from './stk-atributo/stk-atributo.module';
 import { AdminTaxonomiaModule } from './admin-taxonomia/admin-taxonomia.module';
 import { DevelopmentRoutesModule } from './development-routes/development-routes.module';
+import { CheckoutWgV3Module } from './erp/checkout-wg-v3/checkout-wg-v3.module';
 import {
   DEFAULT_RATE_LIMIT_GLOBAL,
   DEFAULT_RATE_LIMIT_TTL_MS,
@@ -145,9 +148,12 @@ function getConfiguredRateLimit(
     DeliveryConfigModule,
     SeoModule,
     AuthModule,
+    TiendaModule,
     StkAtributoModule,
     AdminTaxonomiaModule,
     DevelopmentRoutesModule.register(),
+    CheckoutWgV3Module,
+    DiscountRuleModule,
   ],
   providers: [
     { provide: APP_GUARD, useClass: ErpWriteGuard },

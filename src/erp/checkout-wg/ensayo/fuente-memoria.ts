@@ -1,0 +1,59 @@
+import type { DataSource } from 'typeorm';
+import type { CheckoutWgIntento } from '../checkout-wg-intento.entity';
+
+/**
+ * Sustituto en memoria de la conexion `back`: transacciones serializadas, rollback,
+ * UNIQUE de clave y externalId, y JSON sin orden de claves como MySQL. No prueba
+ * locks ni aislamiento reales.
+ */
+export function fuenteEnMemoria() {
+  let rows = new Map<string, CheckoutWgIntento>();
+  let cola: Promise<unknown> = Promise.resolve();
+  const estado = { fallarGuardado: 0 };
+  const transaction = (work: (m: unknown) => Promise<unknown>) => {
+    const run = async () => {
+      const copia = structuredClone(rows);
+      const buscar = (where: object) =>
+        structuredClone(
+          [...copia.values()].find((r) =>
+            Object.entries(where).every(([k, v]) => r[k] === v),
+          ) ?? null,
+        );
+      const result = await work({
+        query: () => Promise.resolve([{ ahora: String(Date.now()) }]),
+        findOneBy: (_: unknown, where: object) =>
+          Promise.resolve(buscar(where)),
+        findOne: (_: unknown, o: { where: object }) =>
+          Promise.resolve(buscar(o.where)),
+        findOneOrFail: (_: unknown, o: { where: object }) =>
+          Promise.resolve(buscar(o.where)),
+        create: (_: unknown, data: object) => structuredClone(data),
+        save: (_: unknown, data: CheckoutWgIntento) => {
+          if (estado.fallarGuardado && --estado.fallarGuardado === 0)
+            return Promise.reject(Error('back caido'));
+          for (const r of copia.values())
+            if (
+              r.id !== data.id &&
+              (r.clave_hash === data.clave_hash ||
+                r.external_id === data.external_id)
+            )
+              return Promise.reject(
+                Object.assign(Error('dup'), { code: 'ER_DUP_ENTRY' }),
+              );
+          copia.set(data.id, JSON.parse(JSON.stringify(data)));
+          return Promise.resolve(data);
+        },
+      });
+      rows = copia;
+      return result;
+    };
+    const next = cola.then(run, run);
+    cola = next.catch(() => undefined);
+    return next;
+  };
+  return {
+    back: { transaction } as unknown as DataSource,
+    estado,
+    rows: () => [...rows.values()],
+  };
+}
