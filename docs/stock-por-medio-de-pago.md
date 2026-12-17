@@ -4,31 +4,30 @@
 
 La API usa la misma regla para pagos online y transferencias:
 
-- `cantidad` es el stock que el ERP y las ventas presenciales pueden vender.
-- `comprometido` es stock retirado de la venta y reservado para pedidos.
-- Mientras un pedido esta pendiente, el stock fisico bajo custodia es
-  `cantidad + comprometido`.
-- Un comprobante `FX` no modifica por si solo `stk_existencia`.
+- `cantidad` es la existencia administrada por el sistema de gestion.
+- `comprometido` es la parte de esa existencia reservada para pedidos.
+- La disponibilidad es `MAX(0, cantidad - comprometido)` por deposito.
+- La API no modifica existencia al reservar, aprobar o cancelar.
+- Crear comprobantes no incluye una escritura directa de `stk_existencia`.
 
 Los movimientos validos son:
 
 | Evento                         |  `cantidad` | `comprometido` |
 | ------------------------------ | ----------: | -------------: |
-| Reservar                       |        `-N` |           `+N` |
+| Reservar                       | Sin cambios |           `+N` |
 | Aprobar                        | Sin cambios |           `-N` |
-| Cancelar, rechazar o expirar   |        `+N` |           `-N` |
-| Restaurar una reserva huerfana |        `+N` |           `-N` |
+| Cancelar, rechazar o expirar   | Sin cambios |           `-N` |
+| Restaurar una reserva huerfana | Sin cambios |           `-N` |
 
-La disponibilidad publicada por catalogo y lista de espera es la suma de
-`cantidad` de todos los depositos. No se vuelve a restar `comprometido`, porque
-la existencia ya bajo al crear la reserva.
+La disponibilidad publicada por catalogo y lista de espera suma los disponibles
+de cada deposito, descontando su comprometido y limitando cada saldo a cero.
 
 ## Ciclos de ejemplo
 
 Con `cantidad = 2` y `comprometido = 0`, reservar dos unidades deja
-`cantidad = 0` y `comprometido = 2`. El ERP ve cero unidades vendibles.
+`cantidad = 2` y `comprometido = 2`. La API ve cero unidades vendibles.
 
-- Si el pedido se aprueba, queda `cantidad = 0`, `comprometido = 0`.
+- Si el pedido se aprueba, queda `cantidad = 2`, `comprometido = 0`.
 - Si se cancela, rechaza o expira, vuelve a `cantidad = 2`,
   `comprometido = 0`.
 
@@ -57,11 +56,11 @@ transaccion con bloqueo pesimista. Primero se valida el pedido completo y solo
 despues se guardan los cambios; una linea invalida revierte todo el lote.
 
 Si falla el guardado del pedido o la generacion del pago despues de reservar,
-se libera el lote: se repone `cantidad` y se reduce `comprometido`. Si una
+se libera el lote: se conserva `cantidad` y se reduce `comprometido`. Si una
 operacion critica falla despues de confirmar, se restaura unicamente
-`comprometido`, porque `cantidad` ya se habia descontado al reservar.
+`comprometido`, sin modificar `cantidad`.
 
-`POST /stk-existencia/comprometidos/sin-pedido/restaurar` repone `cantidad` y
+`POST /stk-existencia/comprometidos/sin-pedido/restaurar` conserva `cantidad` y
 reduce `comprometido` solo por el excedente que no corresponde a pedidos
 `PENDIENTE` o `ERROR_STOCK`.
 
@@ -81,7 +80,8 @@ consulta con `GET /stk-existencia/reservas/:externalId`.
 
 La reconciliacion se ejecuta cada 15 minutos y revisa por defecto reservas con
 mas de 30 minutos. Mantiene las asociadas a pedidos `PENDIENTE`, `ERROR_STOCK` o
-`REQUIERE_ATENCION`, confirma las de pedidos aprobados y libera las que no tienen
+`REQUIERE_ATENCION`, omite transferencias ya aprobadas, confirma las de otros
+pedidos aprobados y libera las que no tienen
 pedido o pertenecen a pedidos cancelados. Se puede ejecutar manualmente con
 `POST /stk-existencia/reservas/reconciliar?antiguedadMinutos=30`.
 
@@ -93,20 +93,14 @@ Variables disponibles:
 
 ## Transicion desde el modelo anterior
 
-El modelo nuevo solo debe desplegarse cuando no queden compromisos creados con
-la logica anterior:
+Este cambio no corrige automaticamente la existencia que ya fue descontada por
+la version anterior. Antes de desplegar, auditar reservas activas y movimientos
+de gestion para determinar las correcciones necesarias: no se puede inferir
+una reposicion de existencia solamente a partir del comprometido actual.
 
-1. Resolver o cancelar todos los pedidos `PENDIENTE` y `ERROR_STOCK`.
-2. Auditar compromisos sin pedido con `GET /stk-existencia/comprometidos`.
-3. Limpiar los huerfanos antiguos reduciendo solo `comprometido`, sin aumentar
-   `cantidad`; el endpoint de restauracion nuevo no debe usarse para esa tarea.
-4. Verificar que todas las filas tengan `comprometido = 0`.
-5. Desplegar la nueva version y ejecutar una reserva de control.
+Una reserva creada antes del cambio pudo descontar existencia. Liberarla con
+el modelo nuevo resta solo comprometido y no revierte aquella baja historica.
+No ejecutar una reposicion masiva sin comprobar los movimientos de cada pedido.
 
-Si la existencia disponible es menor que una reserva que debe migrarse, el
-proceso se bloquea y el faltante se corrige manualmente. No se permiten valores
-negativos ni ajustes silenciosos.
-
-No se debe volver a una version con la logica anterior mientras existan
-reservas nuevas. Antes de un rollback hay que cancelar/liberar esas reservas o
-convertir los datos explicitamente.
+No se requiere migracion de esquema. El cambio de modelo y cualquier ajuste
+de datos pendientes deben coordinarse con el sistema de gestion.

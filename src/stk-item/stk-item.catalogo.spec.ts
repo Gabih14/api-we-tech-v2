@@ -1,6 +1,14 @@
 import { StkItemService } from './stk-item.service';
 
 describe('StkItemService clave de catálogo', () => {
+  it('publica existencia menos comprometido sin compensar negativos entre depositos', () => {
+    const service = Object.create(StkItemService.prototype);
+    expect(service.stockDisponible({ stkExistencias: [
+      { cantidad: '20', comprometido: '2' },
+      { cantidad: '1', comprometido: '3' },
+    ] })).toBe(18);
+  });
+
   it.each(['BLANCO', 'NEGRO'])(
     'publica 6,38%% para el lapiz 3D %s',
     (color) => {

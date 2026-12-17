@@ -90,7 +90,8 @@ export class EsperaService {
 
     return existencias.reduce((total, existencia) => {
       const cantidad = Number(existencia.cantidad ?? 0);
-      return total + cantidad;
+      const comprometido = Number(existencia.comprometido ?? 0);
+      return total + Math.max(0, cantidad - comprometido);
     }, 0);
   }
 

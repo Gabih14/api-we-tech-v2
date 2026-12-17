@@ -43,6 +43,38 @@ describe('StkExistenciaService', () => {
     };
   }
 
+  it('reserva dos pedidos y los aprueba sin modificar las 20 unidades de existencia', async () => {
+    const existencia = { item: 'HB-LAPIZ3D-BLANCO', deposito: 'GARAGE', cantidad: '20', comprometido: '0' };
+    repo.find.mockResolvedValue([existencia]);
+    const solicitud = { item: existencia.item, deposito: existencia.deposito, cantidad: 1 };
+    await service.reservarStockLote([solicitud]);
+    expect(existencia).toMatchObject({ cantidad: '20', comprometido: '1' });
+    await service.reservarStockLote([solicitud]);
+    expect(existencia).toMatchObject({ cantidad: '20', comprometido: '2' });
+    await service.confirmarStockLote([solicitud]);
+    expect(existencia).toMatchObject({ cantidad: '20', comprometido: '1' });
+    await service.confirmarStockLote([solicitud]);
+    expect(existencia).toMatchObject({ cantidad: '20', comprometido: '0' });
+  });
+
+  it('no permite reservar stock que ya esta comprometido', async () => {
+    const existencia = { item: 'ITEM-1', deposito: 'GARAGE', cantidad: '3', comprometido: '2' };
+    repo.find.mockResolvedValue([existencia]);
+    await expect(service.reservarStockLote([{ item: 'ITEM-1', cantidad: 2 }])).rejects.toThrow('Stock insuficiente');
+    expect(existencia).toMatchObject({ cantidad: '3', comprometido: '2' });
+    expect(repo.save).not.toHaveBeenCalled();
+  });
+
+  it('elige el deposito por disponibilidad descontando los compromisos', async () => {
+    const lleno = { item: 'ITEM-1', deposito: 'GARAGE', cantidad: '20', comprometido: '20' };
+    const libre = { item: 'ITEM-1', deposito: 'LOCAL', cantidad: '3', comprometido: '1' };
+    repo.find.mockResolvedValue([lleno, libre]);
+    const [reserva] = await service.reservarStockLote([{ item: 'ITEM-1', cantidad: 2 }]);
+    expect(reserva.deposito).toBe('LOCAL');
+    expect(libre).toMatchObject({ cantidad: '3', comprometido: '3' });
+    expect(lleno.comprometido).toBe('20');
+  });
+
   it.each(['APROBADO', 'APROBADO_MANUAL'])(
     'no concilia stock de una transferencia en estado %s',
     async (estado) => {
@@ -110,7 +142,7 @@ describe('StkExistenciaService', () => {
     expect(reservaRepo.save).toHaveBeenCalledWith(expect.objectContaining({ actualizado: expect.any(Date) }));
   });
 
-  it('reserva un lote restando existencia y aumentando compromiso', async () => {
+  it('reserva un lote aumentando solo el compromiso', async () => {
     const existencia = {
       item: 'ITEM-1',
       deposito: 'DEPOSITO',
@@ -131,7 +163,7 @@ describe('StkExistenciaService', () => {
       },
     ]);
 
-    expect(existencia).toMatchObject({ cantidad: '0', comprometido: '2' });
+    expect(existencia).toMatchObject({ cantidad: '2', comprometido: '2' });
     expect(repo.find).toHaveBeenCalledWith({
       where: { item: 'ITEM-1' },
       lock: { mode: 'pessimistic_write' },
@@ -191,7 +223,7 @@ describe('StkExistenciaService', () => {
     expect(reservaEventoRepo.save).toHaveBeenCalledWith(
       expect.objectContaining({ tipo: 'RESERVADA' }),
     );
-    expect(existencia).toMatchObject({ cantidad: '0', comprometido: '2' });
+    expect(existencia).toMatchObject({ cantidad: '2', comprometido: '2' });
   });
 
   it('no libera dos veces una reserva persistida', async () => {
@@ -293,7 +325,7 @@ describe('StkExistenciaService', () => {
     expect(pedidoItemRepo.createQueryBuilder).not.toHaveBeenCalled();
   });
 
-  it('restaura a existencia solo el comprometido sin pedido asignado', async () => {
+  it('libera solo el comprometido sin pedido sin modificar existencia', async () => {
     const existencia = {
       item: 'ITEM-1',
       deposito: 'DEPOSITO',
@@ -324,7 +356,7 @@ describe('StkExistenciaService', () => {
           deposito: 'DEPOSITO',
           cantidad_restaurada: 1,
           cantidad_anterior: 10,
-          cantidad_nueva: 11,
+          cantidad_nueva: 10,
           comprometido_anterior: 3,
           comprometido_nuevo: 2,
         },
@@ -333,7 +365,7 @@ describe('StkExistenciaService', () => {
       total_cantidad_restaurada: 1,
     });
     expect(existencia).toMatchObject({
-      cantidad: '11',
+      cantidad: '10',
       comprometido: '2',
     });
     expect(repo.save).toHaveBeenCalledWith(existencia);
@@ -590,8 +622,8 @@ describe('StkExistenciaService', () => {
 
     expect(item1.comprometido).toBe('1');
     expect(item2.comprometido).toBe('1');
-    expect(item1.cantidad).toBe('12');
-    expect(item2.cantidad).toBe('6');
+    expect(item1.cantidad).toBe('10');
+    expect(item2.cantidad).toBe('5');
     expect(repo.save).toHaveBeenCalledWith([item1, item2]);
   });
 
@@ -615,7 +647,7 @@ describe('StkExistenciaService', () => {
     expect(repo.save).toHaveBeenCalledWith([existencia]);
   });
 
-  it('cancela una transferencia reponiendo existencia y quitando compromiso', async () => {
+  it('cancela una transferencia quitando compromiso sin modificar existencia', async () => {
     const existencia = {
       item: 'ITEM-1',
       deposito: 'DEPOSITO',
@@ -629,7 +661,7 @@ describe('StkExistenciaService', () => {
     ]);
 
     expect(existencia).toMatchObject({
-      cantidad: '1',
+      cantidad: '0',
       comprometido: '0',
     });
     expect(repo.save).toHaveBeenCalledWith([existencia]);

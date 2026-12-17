@@ -89,7 +89,7 @@ export interface CatalogoVariante {
   promotionalPrice: string | null;
   /** Precio de la lista MAYORISTA cotizado. */
   wholesalePrice?: string | null;
-  /** Stock que el ERP puede vender (cantidad sumada por depósito, mínimo 0). */
+  /** Disponible para vender: cantidad menos comprometido por deposito, minimo 0. */
   stock: number;
   updatedAt: string;
   /** Peso en kg parseado de "Peso Neto" (null si no aplica, ej. "Kit 20 Colores"). */
@@ -853,11 +853,15 @@ export class StkItemService {
     return base * cot;
   }
 
-  /** Stock que el ERP puede vender: suma de cantidad por depósito, mínimo 0. */
+  /** Disponibilidad: existencia menos comprometido por deposito, minimo 0. */
   private stockDisponible(item: StkItem): number {
     return (item.stkExistencias ?? []).reduce((total, e) => {
       const cantidad = parseFloat(e.cantidad ?? '0');
-      const disponible = Math.max(0, Number.isFinite(cantidad) ? cantidad : 0);
+      const comprometido = parseFloat(e.comprometido ?? '0');
+      const disponible = Math.max(0,
+        (Number.isFinite(cantidad) ? cantidad : 0) -
+        (Number.isFinite(comprometido) ? comprometido : 0),
+      );
       return total + disponible;
     }, 0);
   }

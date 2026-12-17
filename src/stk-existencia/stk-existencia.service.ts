@@ -42,6 +42,7 @@ export interface StockConfirmado {
   stockDisponible?: number;
   comprometidoAntes?: number;
   comprometidoDespues?: number;
+  yaConfirmada?: boolean;
 }
 
 export interface StockComprometidoPedido {
@@ -243,10 +244,9 @@ export class StkExistenciaService {
             continue;
           }
 
-          const cantidadNueva = cantidadAnterior + cantidadRestaurada;
+          const cantidadNueva = cantidadAnterior;
           const comprometidoNuevo = comprometidoAnterior - cantidadRestaurada;
 
-          existencia.cantidad = cantidadNueva.toString();
           existencia.comprometido = comprometidoNuevo.toString();
           await repo.save(existencia);
 
@@ -318,8 +318,8 @@ export class StkExistenciaService {
   }
 
   /**
-   * Reserva un pedido completo de forma atomica. La existencia que el ERP
-   * puede vender baja al mismo tiempo que aumenta el compromiso.
+   * Reserva un pedido completo de forma atomica aumentando solo el compromiso.
+   * La disponibilidad es existencia menos comprometido.
    */
   async reservarStockLote(
     solicitudes: StockSolicitud[],
@@ -405,7 +405,8 @@ export class StkExistenciaService {
         }
 
         const disponible = (row: StkExistencia) =>
-          Number(row.cantidad || 0) - (cantidadPlanificada.get(row) ?? 0);
+          Number(row.cantidad || 0) - Number(row.comprometido || 0) -
+          (cantidadPlanificada.get(row) ?? 0);
         const existencia = solicitud.deposito
           ? existencias.find((row) => row.deposito === solicitud.deposito)
           : [...existencias].sort((a, b) => disponible(b) - disponible(a))[0];
@@ -440,9 +441,6 @@ export class StkExistenciaService {
 
       const modificadas = new Set<StkExistencia>();
       for (const [existencia, cantidadReservada] of cantidadPlanificada) {
-        existencia.cantidad = (
-          Number(existencia.cantidad || 0) - cantidadReservada
-        ).toString();
         existencia.comprometido = (
           Number(existencia.comprometido || 0) + cantidadReservada
         ).toString();
@@ -533,6 +531,7 @@ export class StkExistenciaService {
           item: item.item,
           cantidad: Number(item.cantidad),
           depositoReserva: item.deposito,
+          yaConfirmada: true,
         }));
       }
       if (reserva?.estado === 'LIBERADA') {
@@ -648,7 +647,7 @@ export class StkExistenciaService {
             item,
             cantidad,
             depositoReserva,
-            stockDisponible: Number(existencia.cantidad || 0),
+            stockDisponible: Number(existencia.cantidad || 0) - Number(existencia.comprometido || 0),
             comprometidoAntes:
               Number(existencia.comprometido || 0) + cantidad,
             comprometidoDespues: Number(existencia.comprometido || 0),
@@ -661,7 +660,7 @@ export class StkExistenciaService {
 
   /**
    * Compensa una confirmacion cuando falla una operacion critica posterior.
-   * La existencia ya se desconto al reservar; solo repone el compromiso.
+   * Solo repone el compromiso; no modifica la existencia.
    */
   async restaurarStockConfirmado(
     item: string,
@@ -857,9 +856,6 @@ export class StkExistenciaService {
 
       const modificadas = new Set<StkExistencia>();
       for (const liberacion of liberaciones) {
-        liberacion.existencia.cantidad = (
-          Number(liberacion.existencia.cantidad || 0) + liberacion.cantidad
-        ).toString();
         liberacion.existencia.comprometido = (
           Number(liberacion.existencia.comprometido || 0) - liberacion.cantidad
         ).toString();
