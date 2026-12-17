@@ -103,6 +103,7 @@ export interface ErrorLocalCheckoutWg {
     | 'CONTRATO_EN_REVISION'
     | 'RESULTADO_INCIERTO'
     | 'VENCIMIENTO'
+    | 'PAGO_VERIFICADO_PENDIENTE_WG'
     | 'PAGO_RECHAZADO';
   http?: number;
 }
