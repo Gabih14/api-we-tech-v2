@@ -11,7 +11,7 @@ import { StkPrecioService } from 'src/stk-precio/stk-precio.service';
 import { DeliveryConfigService } from '../delivery-config/delivery-config.service';
 import {
   FILAMENT_CATEGORIES,
-  hasComplementDifferentialDiscount,
+  getComplementDiscountPercentage,
 } from '../pricing/discounts';
 
 /** Proyección pública de un atributo (nada de la fila entera). */
@@ -722,11 +722,15 @@ export class StkItemService {
         const precio = this.precioCotizadoDeLista(item, 'MINORISTA');
         const invoice =
           this.precioCotizadoDeLista(item, 'MINORISTA CON IVA') ?? precio;
-        const tieneDescuentoBase =
-          (FILAMENT_CATEGORIES as readonly string[]).includes(
-            item.grupo?.trim().toUpperCase() ?? '',
-          ) || hasComplementDifferentialDiscount(item);
-        const promo = precio != null && tieneDescuentoBase ? precio * 0.85 : null;
+        const descuentoBase = (
+          FILAMENT_CATEGORIES as readonly string[]
+        ).includes(item.grupo?.trim().toUpperCase() ?? '')
+          ? 15
+          : getComplementDiscountPercentage(item, 1);
+        const promo =
+          precio != null && descuentoBase > 0
+            ? precio * (1 - descuentoBase / 100)
+            : null;
         const includeVariantWholesale =
           includeWholesale &&
           (FILAMENT_CATEGORIES as readonly string[]).includes(item.grupo ?? '');

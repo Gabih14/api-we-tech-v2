@@ -2,8 +2,17 @@ import type {
   CatalogoProducto,
   CatalogoVariante,
 } from '../../stk-item/stk-item.service';
-import type { ItemCatalogoWg, PrecioCatalogoWg } from './wg-catalogo.mapper';
+import {
+  calcularPrecioPromocionalWg,
+  type ItemCatalogoWg,
+  type PrecioCatalogoWg,
+} from './wg-catalogo.mapper';
 import type { AtributoFiltros } from '../../stk-item/stk-item.service';
+import {
+  BASE_FILAMENT_DISCOUNT,
+  FILAMENT_CATEGORIES,
+  getComplementDiscountPercentage,
+} from '../../pricing/discounts';
 
 export interface WgCatalogoVariante extends CatalogoVariante {
   idPadre: string | null;
@@ -65,6 +74,14 @@ export function catalogoPublicoWg(
         : null;
     const grupo = texto(item, 'grupo'),
       subgrupo = texto(item, 'subgrupo');
+    const descuentoBase = (FILAMENT_CATEGORIES as readonly string[]).includes(
+      grupo?.trim().toUpperCase() ?? '',
+    )
+      ? BASE_FILAMENT_DISCOUNT * 100
+      : getComplementDiscountPercentage(
+          { id: item.id, idPadre: item.padre, grupo },
+          1,
+        );
     // Filtros sin fuente WG confirmada no pueden consultar NG ni devolver coincidencias ficticias.
     if (
       Object.entries(filtros).some(
@@ -142,7 +159,10 @@ export function catalogoPublicoWg(
       fotoUrl: null,
       precioVtaCotizadoMin: retail,
       invoicePrice: price(item.precios['MINORISTA CON IVA']),
-      promotionalPrice: null,
+      promotionalPrice:
+        retail !== null && entero(retail) > 0n && descuentoBase > 0
+          ? calcularPrecioPromocionalWg(retail, descuentoBase)
+          : null,
       ...(wholesale
         ? { wholesalePrice: price(wholesaleItem?.precios.MAYORISTA) }
         : {}),

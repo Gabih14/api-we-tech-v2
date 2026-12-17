@@ -82,6 +82,27 @@ describe('SeoService', () => {
     ]);
   });
 
+  it.each(['BLANCO', 'NEGRO'])(
+    'publica el precio por transferencia del lapiz 3D %s',
+    async (color) => {
+      getCatalogo.mockResolvedValue([
+        productoCatalogo({
+          grupo: 'COMPLEMENTOS PARA IMPRESION 3D',
+          variantes: [
+            varianteCatalogo({
+              id: `HB-LAPIZ3D-${color}`,
+              precioVtaCotizadoMin: '34090',
+              promotionalPrice: '31915.06',
+            }),
+          ],
+        }),
+      ]);
+      await expect(service.getProducts()).resolves.toMatchObject([
+        { precio: 34090, precioPromocional: 31915.06 },
+      ]);
+    },
+  );
+
   it('no publica promocion para complementos sin descuento diferencial', async () => {
     getCatalogo.mockResolvedValue([
       productoCatalogo({

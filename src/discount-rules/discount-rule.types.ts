@@ -7,6 +7,7 @@ export type DiscountRuleKind =
 
 export type DiscountSelectorClause = {
   skus?: string[];
+  skuPrefixes?: string[];
   parentSkus?: string[];
   attributes?: Record<string, string>;
   netWeightGrams?: number;

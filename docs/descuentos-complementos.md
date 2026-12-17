@@ -16,6 +16,11 @@ presentacion, incluyendo colores y lineas repetidas, el porcentaje **reemplaza**
 | Inserto taza                  |    25,64% |
 | Inserto Milkshake             |    32,01% |
 
+Los lapices 3D Hellbot con SKU que empieza por `HB-LAPIZ3D-` tienen **6,38%**
+por transferencia desde una unidad, para todos los colores y sin tramos por
+cantidad. No requieren atributos, padre ni familia para identificar el descuento.
+Con precio de $34.090, el precio promocional publicado es $31.915,06.
+
 Las capacidades de vaso se cuentan por separado. Los demas complementos no tienen
 descuento automatico y conservan su precio original. El mapeo de SKU/padres esta en
 `src/pricing/discounts.ts`.
@@ -43,8 +48,14 @@ con cantidades y porcentajes diferentes. Los consumidores deben conservarlas;
 el stock se reserva y restituye por las cantidades reales de cada componente.
 
 Para las presentaciones elegibles, el catalogo publica `promotionalPrice` y SEO
-publica `precioPromocional` con el 15% base por transferencia. Para los demas
+publica `precioPromocional` con el 15% base por transferencia (6,38% en los lapices
+3D Hellbot). Para los demas
 complementos esos campos son `null`. Los tramos y combos dependen del carrito.
+
+El catalogo exclusivo de WG tambien calcula `variantes[].promotionalPrice` con
+las mismas reglas, sobre el precio MINORISTA en moneda local y con dos decimales.
+El frontend puede mostrar ese valor como precio por transferencia, sin replicar
+la regla por SKU. Sin precio minorista local positivo, la promocion es `null`.
 
 Actualizar el calculo del frontend junto con la API: un carrito que envie importes
 calculados con las reglas anteriores puede recibir `ERR_ORDER_TOTAL_MISMATCH`.

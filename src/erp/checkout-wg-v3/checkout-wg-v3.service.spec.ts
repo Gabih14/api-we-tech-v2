@@ -348,6 +348,38 @@ describe('CheckoutWgV3Service', () => {
       );
     });
 
+    it('aplica 6,38% a los lapices 3D de cualquier color solo por transferencia', async () => {
+      catalog.leer.mockResolvedValue(
+        ['BLANCO', 'NEGRO'].map((color) => {
+          const result = filament(`HB-LAPIZ3D-${color}`);
+          result.grupo = 'COMPLEMENTOS PARA IMPRESION 3D';
+          return result;
+        }),
+      );
+      const productos = [
+        { sku: 'HB-LAPIZ3D-BLANCO', cantidad: 1 },
+        { sku: 'HB-LAPIZ3D-NEGRO', cantidad: 10 },
+      ];
+      const quote = await transfer(...productos);
+      expect(quote.lineas.map((line) => line.descuentoPorcentaje)).toEqual([
+        '6.38',
+        '6.38',
+      ]);
+      const online = await service.quote(
+        {
+          ...request(1),
+          productos,
+          factura: 'X',
+          entrega: { modo: 'pickup' },
+        },
+        'owner-1',
+      );
+      expect(online.lineas.map((line) => line.descuentoPorcentaje)).toEqual([
+        '0.00',
+        '0.00',
+      ]);
+    });
+
     it('aplica el combo mate + bombilla solo por transferencia', async () => {
       const part = (id: string) => {
         const result = filament(id);

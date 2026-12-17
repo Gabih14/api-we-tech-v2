@@ -63,7 +63,7 @@ describe('V2: catalogo comercial WG sin NG', () => {
       pesoKg: null,
       fotoUrl: null,
       invoicePrice: null,
-      promotionalPrice: null,
+      promotionalPrice: '10493.83',
       stock: 2,
       disponibilidadConfirmada: true,
     });
@@ -77,6 +77,52 @@ describe('V2: catalogo comercial WG sin NG', () => {
     expect(p.dimensiones).toEqual([]);
     expect(v.atributos).toEqual([]);
   });
+  it.each(['BLANCO', 'NEGRO', 'AZUL'])(
+    'publica el precio de transferencia del lapiz 3D %s sin atributos',
+    (color) => {
+      const [p] = project(raw({
+        id: `HB-LAPIZ3D-${color}`,
+        grupo: 'COMPLEMENTOS PARA IMPRESION 3D',
+        disponibleWeb: 0,
+        precios: {
+          MINORISTA: { precio: '34090.0000', moneda: 'PES' },
+        },
+      }));
+      expect(p.variantes[0]).toMatchObject({
+        precioVtaCotizadoMin: '34090.0000',
+        promotionalPrice: '31915.06',
+        stock: 0,
+        atributos: [],
+      });
+    },
+  );
+
+  it.each([
+    ['INS-MATE-BLAN', 'COMPLEMENTOS PARA IMPRESION 3D', '8500.00'],
+    ['ADH-CIANO-M100', 'COMPLEMENTOS PARA IMPRESION 3D', null],
+    ['HB-LAPIZ3DX-BLANCO', 'COMPLEMENTOS PARA IMPRESION 3D', null],
+    ['HB-LAPIZ3D-BLANCO', 'OTROS', null],
+  ])('publica solo la promocion base aplicable a %s (%s)', (id, grupo, promo) => {
+    const [p] = project(raw({
+      id, grupo,
+      precios: { MINORISTA: { precio: '10000.0000', moneda: 'PES' } },
+    }));
+    expect(p.variantes[0].promotionalPrice).toBe(promo);
+  });
+
+  it.each([
+    { MINORISTA: { precio: '34090.00', moneda: 'USD' } },
+    { MINORISTA: { precio: '0.0000', moneda: 'PES' } },
+    {},
+  ])('no publica promocion sin precio minorista local positivo: %j', (precios) => {
+    const [p] = project(raw({
+      id: 'HB-LAPIZ3D-BLANCO',
+      grupo: 'COMPLEMENTOS PARA IMPRESION 3D',
+      precios,
+    }));
+    expect(p.variantes[0].promotionalPrice).toBeNull();
+  });
+
   it('distingue ausencia, null e invalidez sin fabricar atributos', () => {
     const input = raw({ grupo: null, subgrupo: 15 });
     delete (input as any).familia;
@@ -149,6 +195,7 @@ describe('V2: catalogo comercial WG sin NG', () => {
       }),
     )[0];
     expect(p.precioDesde).toBe('9007199254740991.9999');
+    expect(p.variantes[0].promotionalPrice).toBe('7656119366529843.20');
   });
   it('no usa lista mayorista recibida accidentalmente en una respuesta minorista', () => {
     const p = project(raw())[0];

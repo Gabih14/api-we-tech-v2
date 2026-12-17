@@ -29,6 +29,13 @@ export function selectorMatches(
     )
       return false;
     if (
+      clause.skuPrefixes?.length &&
+      !clause.skuPrefixes.some(
+        (prefix) => prefix.length > 0 && product.sku.startsWith(prefix),
+      )
+    )
+      return false;
+    if (
       clause.parentSkus?.length &&
       !clause.parentSkus.some(
         (sku) => normalize(sku) === normalize(product.parentSku),

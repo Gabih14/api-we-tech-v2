@@ -75,6 +75,30 @@ function catalogoNg() {
 }
 
 describe('Catalogo WG: proyeccion exacta y estructura React', () => {
+  it.each(['BLANCO', 'NEGRO'])(
+    'publica 6,38%% para lapiz 3D %s con precio WG',
+    (color) => {
+      const ng = catalogoNg();
+      const id = `HB-LAPIZ3D-${color}`;
+      ng[0].grupo = 'COMPLEMENTOS PARA IMPRESION 3D';
+      ng[0].variantes = [{ ...ng[0].variantes[0], id }];
+      const remotos = new Map([
+        [
+          id,
+          mapearItemCatalogoWg(
+            item({
+              id,
+              padre: null,
+              precios: { MINORISTA: { precio: '34090.0000', moneda: 'PES' } },
+            }),
+          ),
+        ],
+      ]);
+      const [salida] = proyectarCatalogoWg(ng, remotos, undefined, 'PES');
+      expect(salida.variantes[0].promotionalPrice).toBe('31915.06');
+    },
+  );
+
   it('conserva pesos, colores, opciones, IDs y no usa el stock NG ni recalcula el colchon', () => {
     const ng = catalogoNg();
     const original = JSON.stringify(ng);

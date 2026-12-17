@@ -28,6 +28,9 @@ type ComplementInput = {
 export const isComplement = (item: ComplementInput): boolean =>
   item.grupo?.trim().toUpperCase() === COMPLEMENT_CATEGORY;
 
+const isHellbot3DPen = (item: ComplementInput): boolean =>
+  isComplement(item) && item.id.startsWith('HB-LAPIZ3D-');
+
 // El padre de los vasos agrupa capacidades diferentes; cada SKU cuenta por separado.
 const COMPLEMENT_TIERS: Record<string, number> = {
   'VASO-ALUM-500ML': 21.29,
@@ -61,13 +64,17 @@ export const hasComplementDifferentialDiscount = (
   item: ComplementInput,
 ): boolean => {
   const presentation = getComplementPresentation(item);
-  return presentation !== null && COMPLEMENT_TIERS[presentation] !== undefined;
+  return (
+    isHellbot3DPen(item) ||
+    (presentation !== null && COMPLEMENT_TIERS[presentation] !== undefined)
+  );
 };
 
 export const getComplementDiscountPercentage = (
   item: ComplementInput,
   quantity: number,
 ): number => {
+  if (isHellbot3DPen(item)) return 6.38;
   const presentation = getComplementPresentation(item);
   if (!presentation) return 0;
   const differentialDiscount = COMPLEMENT_TIERS[presentation];

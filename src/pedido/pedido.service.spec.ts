@@ -327,6 +327,26 @@ describe('PedidoService recalculo de importes', () => {
         }),
       );
 
+    it.each(['transfer', 'online'] as const)(
+      'aplica 6,38%% a todos los colores de lapiz 3D solo por transferencia: %s',
+      async (metodo_pago) => {
+        preparar();
+        const { pedido } = await comprar(
+          [
+            { nombre: 'HB-LAPIZ3D-BLANCO', cantidad: 1 },
+            { nombre: 'HB-LAPIZ3D-NEGRO', cantidad: 10 },
+          ],
+          { metodo_pago },
+        );
+        expect(pedido.productos.map((p) => p.ajuste_porcentaje)).toEqual(
+          metodo_pago === 'transfer' ? [6.38, 6.38] : [null, null],
+        );
+        expect(pedido.productos.map((p) => p.subtotal)).toEqual(
+          metodo_pago === 'transfer' ? [9362, 93620] : [10000, 100000],
+        );
+      },
+    );
+
     it('suma colores y lineas repetidas pero separa capacidades de vaso', async () => {
       preparar();
       const { pedido } = await comprar([

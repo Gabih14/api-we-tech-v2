@@ -4,7 +4,7 @@ import type {
 } from '../../stk-item/stk-item.service';
 import {
   FILAMENT_CATEGORIES,
-  hasComplementDifferentialDiscount,
+  getComplementDiscountPercentage,
 } from '../../pricing/discounts';
 import { objetoWg } from './wg-api-error';
 
@@ -136,8 +136,12 @@ function minimo(precios: Array<string | null | undefined>): string | null {
   );
 }
 
-function promocion(precio: string): string {
-  const centavos = (unidades(precio) * 85n + 5000n) / 10000n;
+export function calcularPrecioPromocionalWg(
+  precio: string,
+  porcentaje: number,
+): string {
+  const factor = BigInt(10000 - Math.round(porcentaje * 100));
+  const centavos = (unidades(precio) * factor + 500000n) / 1000000n;
   return `${centavos / 100n}.${String(centavos % 100n).padStart(2, '0')}`;
 }
 
@@ -172,13 +176,16 @@ export function proyectarCatalogoWg(
         const filamento = (FILAMENT_CATEGORIES as readonly string[]).includes(
           producto.grupo ?? '',
         );
-        const tienePromo =
-          filamento ||
-          hasComplementDifferentialDiscount({
-            id: variante.id,
-            idPadre: item?.padre,
-            grupo: producto.grupo,
-          });
+        const descuentoBase = filamento
+          ? 15
+          : getComplementDiscountPercentage(
+              {
+                id: variante.id,
+                idPadre: item?.padre,
+                grupo: producto.grupo,
+              },
+              1,
+            );
         // Se quitan tambien importes mayoristas NG si la respuesta local los contenia.
         const { wholesalePrice: _precioNg, ...metadatos } = variante;
         return {
@@ -191,7 +198,9 @@ export function proyectarCatalogoWg(
             ? (precioLocal(item?.precios['MINORISTA CON IVA']) ?? precio)
             : null,
           promotionalPrice:
-            publicable && tienePromo ? promocion(precio!) : null,
+            publicable && descuentoBase > 0
+              ? calcularPrecioPromocionalWg(precio!, descuentoBase)
+              : null,
           ...(mayoristas
             ? {
                 wholesalePrice:

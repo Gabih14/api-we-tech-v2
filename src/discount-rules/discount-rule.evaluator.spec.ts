@@ -3,6 +3,7 @@ import {
   selectorMatches,
 } from './discount-rule.evaluator';
 import type { DiscountRule } from './entities/discount-rule.entity';
+import { getComplementDiscountPercentage } from '../pricing/discounts';
 import type {
   DiscountProductInput,
   DiscountSelector,
@@ -54,6 +55,88 @@ const rule = (
   }) as unknown as DiscountRule;
 
 describe('configurable discount evaluator', () => {
+  const penRule = rule(
+    13,
+    'INDIVIDUAL',
+    {
+      category: 'COMPLEMENTOS PARA IMPRESION 3D',
+      anyOf: [{ skuPrefixes: ['HB-LAPIZ3D-'] }],
+    },
+    [{ minimumQuantity: 1, transferPercentage: 6.38 }],
+  );
+
+  it.each(['BLANCO', 'NEGRO', 'AZUL', 'COLOR-NUEVO'])(
+    'matches the legacy pen discount for %s at any quantity and payment method',
+    (color) => {
+      const sku = `HB-LAPIZ3D-${color}`;
+      const category = 'COMPLEMENTOS PARA IMPRESION 3D';
+      for (const quantity of [1, 9, 10, 50]) {
+        for (const payment of ['transfer', 'online'] as const) {
+          const expected =
+            payment === 'transfer'
+              ? getComplementDiscountPercentage(
+                  { id: sku, grupo: category },
+                  quantity,
+                )
+              : 0;
+          const result = evaluateDiscountRules(
+            [
+              product({
+                sku,
+                category,
+                quantity,
+                unitPrice: 34090,
+                attributes: {},
+                netWeightGrams: null,
+              }),
+            ],
+            [penRule],
+            payment,
+            'cents',
+          );
+          expect(result.lines[0].percentage).toBe(expected);
+          expect(result.subtotal).toBe(
+            Math.round(34090 * quantity * (1 - expected / 100) * 100) / 100,
+          );
+        }
+      }
+    },
+  );
+
+  it.each([
+    ['HB-LAPIZ3DX-BLANCO', 'COMPLEMENTOS PARA IMPRESION 3D'],
+    ['REP-KIT-LAPIZ3D', 'COMPLEMENTOS PARA IMPRESION 3D'],
+    ['HB-LAPIZ3D-BLANCO', 'OTROS'],
+    ['hb-lapiz3d-blanco', 'COMPLEMENTOS PARA IMPRESION 3D'],
+  ])('does not extend the legacy scope to %s (%s)', (sku, category) => {
+    expect(
+      evaluateDiscountRules([product({ sku, category })], [penRule], 'transfer')
+        .lines[0].percentage,
+    ).toBe(0);
+  });
+
+  it('keeps the best coupon and combines prefix selectors with other restrictions', () => {
+    const pen = product({
+      sku: 'HB-LAPIZ3D-BLANCO',
+      category: 'COMPLEMENTOS PARA IMPRESION 3D',
+      couponPercentage: 10,
+    });
+    expect(
+      evaluateDiscountRules([pen], [penRule], 'transfer').lines[0],
+    ).toMatchObject({ percentage: 10, origin: 'coupon' });
+    expect(
+      selectorMatches(
+        {
+          anyOf: [{ skuPrefixes: ['HB-LAPIZ3D-'], skus: ['HB-LAPIZ3D-NEGRO'] }],
+        },
+        pen,
+      ),
+    ).toBe(false);
+    expect(selectorMatches({ anyOf: [{ skuPrefixes: [''] }] }, pen)).toBe(
+      false,
+    );
+  });
+
   it('matches category plus an exact attribute pair and net weight', () => {
     const selector = {
       category: 'filamento 3d',

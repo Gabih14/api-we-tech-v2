@@ -1,6 +1,32 @@
 import { StkItemService } from './stk-item.service';
 
 describe('StkItemService clave de catálogo', () => {
+  it.each(['BLANCO', 'NEGRO'])(
+    'publica 6,38%% para el lapiz 3D %s',
+    (color) => {
+      const service = Object.create(StkItemService.prototype);
+      const id = `HB-LAPIZ3D-${color}`;
+      const producto = service.armarProducto(
+        `item:${id}`,
+        [
+          {
+            id,
+            grupo: 'COMPLEMENTOS PARA IMPRESION 3D',
+            descripcion: `Hellbot | Lapiz 3D ${color}`,
+            familia: 'REP-KIT-LAPIZ3D',
+            stkExistencias: [],
+            visible: true,
+            stkPrecios: [
+              { lista: 'MINORISTA', precioVta: '34090', moneda: { id: 'PES' } },
+            ],
+          },
+        ],
+        new Map([[id, []]]),
+      );
+      expect(producto.variantes[0].promotionalPrice).toBe('31915.06');
+    },
+  );
+
   const claveProducto = (item: object, atributos: object[] = []) =>
     (StkItemService.prototype as any).claveProducto(item, atributos);
 

@@ -23,5 +23,44 @@ Cada regla admite porcentajes independientes `onlinePercentage` y
 el grupo ERP en `category` y opcionalmente clausulas `anyOf` con `skus`,
 `parentSkus`, `attributes` y `netWeightGrams`.
 
+Tambien se admite `skuPrefixes` en cada clausula de `anyOf`. El prefijo es
+literal, sensible a mayusculas y sin comodines ni normalizacion del SKU, igual
+que la regla actual del lapiz. Un prefijo vacio no coincide con ningun SKU.
+
+## Lapices 3D Hellbot
+
+La migracion `20261216_add_hellbot_pen_shadow_discount.sql` agrega la regla
+`INDIVIDUAL` para la categoria `COMPLEMENTOS PARA IMPRESION 3D` y el prefijo
+`HB-LAPIZ3D-`: 6,38% por transferencia desde una unidad, sin maximo ni descuento
+online. Se conserva la comparacion con cupones para elegir el mayor descuento.
+
+Primero desplegar el backend con soporte de `skuPrefixes` y despues ejecutar
+la migracion en `we_tech_back` (requiere permisos para crear y eliminar la rutina
+temporal de migracion). La migracion copia el conjunto publicado con sus reglas,
+tramos y componentes, agrega la regla del lapiz, archiva la version anterior y
+publica la nueva en una transaccion. Repetirla con la regla ya presente no crea
+otra version. Los borradores y las evaluaciones historicas no se modifican.
+El cambio de version tambien renueva la cache del evaluador sombra.
+
+El selector y el tramo equivalentes para administrar la regla por API son:
+
+```json
+{
+  "name": "Lapices 3D Hellbot - transferencia 6,38%",
+  "kind": "INDIVIDUAL",
+  "enabled": true,
+  "selector": {
+    "category": "COMPLEMENTOS PARA IMPRESION 3D",
+    "anyOf": [{ "skuPrefixes": ["HB-LAPIZ3D-"] }]
+  },
+  "tiers": [{
+    "minimumQuantity": 1,
+    "maximumQuantity": null,
+    "onlinePercentage": null,
+    "transferPercentage": 6.38
+  }]
+}
+```
+
 Las evaluaciones sombra excluyen envio y datos personales. Un fallo del motor o
 de sus tablas nunca modifica ni rechaza el pedido o la cotizacion WG.
