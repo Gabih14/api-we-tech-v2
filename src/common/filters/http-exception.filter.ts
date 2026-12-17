@@ -4,10 +4,13 @@ import {
   ExceptionFilter,
   HttpException,
   HttpStatus,
+  Logger,
 } from '@nestjs/common';
 
 @Catch()
 export class HttpErrorFilter implements ExceptionFilter {
+  private readonly logger = new Logger(HttpErrorFilter.name);
+
   catch(exception: unknown, host: ArgumentsHost) {
     const ctx = host.switchToHttp();
     const response = ctx.getResponse();
@@ -40,8 +43,31 @@ export class HttpErrorFilter implements ExceptionFilter {
         };
       }
     } else {
-      // Non-HttpException (unexpected)
-      // Do not expose internals; keep a generic message
+      // Log diagnostic metadata only: database errors can carry SQL, parameters
+      // and customer data in their message. Keep those out of logs and responses.
+      const error = exception as {
+        code?: unknown;
+        driverError?: { code?: unknown };
+      } | null;
+      const code = error?.driverError?.code ?? error?.code;
+      const databaseCode = typeof code === 'string' && /^[A-Z0-9_]{1,80}$/.test(code)
+        ? code
+        : undefined;
+      const missingColumn = exception instanceof Error
+        ? /^Unknown column '([a-zA-Z0-9_.]+)' in 'field list'$/.exec(exception.message)?.[1]
+        : undefined;
+      this.logger.error({
+        event: 'HTTP_UNEXPECTED_ERROR',
+        method: request?.method,
+        route: request?.route?.path,
+        timestamp,
+        type: exception instanceof Error ? exception.constructor.name : typeof exception,
+        databaseCode,
+        missingColumn,
+        frames: exception instanceof Error
+          ? exception.stack?.split('\n').filter((line) => /^\s+at /.test(line)).slice(0, 8)
+          : undefined,
+      });
     }
 
     response.status(status).json({

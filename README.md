@@ -59,11 +59,13 @@ para productos de los grupos `FILAMENTOS` y `FILAMENTO 3D`.
 
 `POST /vta-cliente/consulta` recibe `{ "cuit": "20432802281" }` sin token de
 autorización. Devuelve `razonSocial`,
-`direccionSeparada` (`calle`, `numero`, `ciudad`, `codigoPostal`), `email` y
-`telefono` enmascarados (o `null` si faltan), y una `referencia` opaca. El límite es
-de 10 solicitudes por minuto por IP. Configurar `VTA_CLIENTE_REFERENCIA_SECRET`
-con un secreto aleatorio de al menos 32 bytes, exclusivo del backend y compartido
-por las instancias del mismo entorno. Cambiarlo cambia las referencias emitidas.
+`direccionSeparada` (`calle`, `numero`, `ciudad`, `codigoPostal`),
+`direccionLink` (`link` y `pin` con `latitud`/`longitud` cuando ambos existen;
+`null` si no hay enlace), y los contactos enmascarados `emailHint` y
+`telefonoHint` (o `null` si faltan). Incluye `observaciones` con las notas del
+cliente (`null` si no tiene). La dirección vuelve a estar disponible por
+CUIT para autocompletar el checkout. El límite es de 10 solicitudes por minuto
+por IP y la respuesta usa `Cache-Control: no-store`.
 
 ⚠️ Otros tokens, como el de Nave, están embebidos por ahora.
 **Se recomienda externalizarlos a `.env` por seguridad.**

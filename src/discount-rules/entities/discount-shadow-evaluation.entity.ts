@@ -11,7 +11,7 @@ export class DiscountShadowEvaluation {
   @Column({ name: 'rule_set_id', type: 'int', nullable: true })
   ruleSetId: number | null;
 
-  @Column({ type: 'enum', enum: ['online', 'transfer'] })
+  @Column({ name: 'payment_method', type: 'enum', enum: ['online', 'transfer'] })
   paymentMethod: 'online' | 'transfer';
 
   @Column({ type: 'enum', enum: ['MATCH', 'DIFF', 'ERROR'] })

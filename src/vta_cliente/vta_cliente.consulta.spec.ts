@@ -79,8 +79,17 @@ describe('POST /vta-cliente/consulta', () => {
     const response = await consultar('20432802281')
       .expect('Cache-Control', 'no-store')
       .expect(200);
-    expect(response.body).toEqual({ razonSocial: 'Comercio Ejemplo', emailHint: 'm***@g***.***', telefonoHint: '****1234' });
-    expect(findDireccionLink).not.toHaveBeenCalled();
+    expect(response.body).toEqual({
+      razonSocial: 'Comercio Ejemplo',
+      emailHint: 'm***@g***.***',
+      telefonoHint: '****1234',
+      observaciones: cliente.observaciones,
+      direccionSeparada: {
+        calle: 'Av. Independencia', numero: '123', ciudad: 'Buenos Aires', codigoPostal: '1099',
+      },
+      direccionLink: { link },
+    });
+    expect(findDireccionLink).toHaveBeenCalledWith({ where: { clienteId: '20432802281' } });
     await consultar('20-43280228-1').expect(200, response.body);
     expect(findOne).toHaveBeenCalledWith({
       where: { id: cliente.id },
@@ -89,6 +98,10 @@ describe('POST /vta-cliente/consulta', () => {
         razonSocial: true,
         email: true,
         telefono: true,
+        direccion: true,
+        localidad: true,
+        cpa: true,
+        observaciones: true,
       },
     });
   });
@@ -102,8 +115,18 @@ describe('POST /vta-cliente/consulta', () => {
 
     const response = await consultar('20432802281').expect(200);
 
-    expect(response.body).not.toHaveProperty('direccionLink');
-    expect(findDireccionLink).not.toHaveBeenCalled();
+    expect(response.body.direccionLink).toEqual({ link, pin });
+    expect(findDireccionLink).toHaveBeenCalledWith({ where: { clienteId: cliente.id } });
+  });
+
+  it('devuelve una dirección vacía y link nulo cuando no hay domicilio guardado', async () => {
+    findOne.mockResolvedValueOnce({ ...cliente, direccion: null, localidad: null, cpa: null });
+
+    const response = await consultar('20432802281').expect(200);
+
+    expect(response.body.observaciones).toBe(cliente.observaciones);
+    expect(response.body.direccionSeparada).toEqual({ calle: '', numero: '', ciudad: '', codigoPostal: '' });
+    expect(response.body.direccionLink).toBeNull();
   });
 
   it('devuelve observaciones nulas cuando el cliente no tiene notas', async () => {
@@ -111,8 +134,16 @@ describe('POST /vta-cliente/consulta', () => {
 
     const response = await consultar('20432802281').expect(200);
 
-    expect(response.body).not.toHaveProperty('observaciones');
-    expect(response.body).not.toHaveProperty('direccionLink');
+    expect(response.body.observaciones).toBeNull();
+  });
+
+  it('omite el pin si las coordenadas guardadas están incompletas', async () => {
+    const link = 'https://maps.app.goo.gl/test';
+    findDireccionLink.mockResolvedValue({ link, latitud: -32.99, longitud: null });
+
+    const response = await consultar('20432802281').expect(200);
+
+    expect(response.body.direccionLink).toEqual({ link });
   });
 
   it('permite guardar un pin completo por CUIT y rechaza coordenadas fuera de rango', async () => {
@@ -137,6 +168,7 @@ describe('POST /vta-cliente/consulta', () => {
     await consultar('123').expect(400);
     expect(findOne).not.toHaveBeenCalled();
     await consultar('20999999999').expect(404);
+    expect(findDireccionLink).not.toHaveBeenCalled();
   });
 
   it('frena la consulta número 11 por IP y permite consultar desde otra IP', async () => {
