@@ -42,6 +42,7 @@ import {
   getComplementPresentation,
   getComplementDiscountPercentage,
   getMateComboComponent,
+  MATE_COMBO_DISCOUNTS,
   isComplement,
 } from 'src/pricing/discounts';
 import {
@@ -2431,8 +2432,11 @@ export class PedidoService {
       );
     let mejorTotal = total(grupos);
     let mejores = grupos;
-    for (const porcentaje of [25, 35]) {
-      if (porcentaje === 35 && pares < 10) continue;
+    for (const porcentaje of [
+      MATE_COMBO_DISCOUNTS.small,
+      MATE_COMBO_DISCOUNTS.bulk,
+    ]) {
+      if (porcentaje === MATE_COMBO_DISCOUNTS.bulk && pares < 10) continue;
       const ordenar = (filas: typeof mates) =>
         [...filas].sort((a, b) => {
           const ahorro = ({ indice }: typeof a) => {
@@ -2460,7 +2464,7 @@ export class PedidoService {
           }),
         );
       const ahorroPorPar = ahorroMinimo(mates) + ahorroMinimo(bombillas);
-      if (porcentaje === 35 && ahorroPorPar <= 0) continue;
+      if (porcentaje === MATE_COMBO_DISCOUNTS.bulk && ahorroPorPar <= 0) continue;
       // Solo buscamos cerca del maximo: fuera de este margen el ahorro perdido
       // supera cualquier diferencia de redondeo de las lineas divididas.
       const margenRedondeo = Math.ceil(
@@ -2468,7 +2472,7 @@ export class PedidoService {
       );
       const desde = Math.max(10, pares - margenRedondeo);
       const cantidades =
-        porcentaje === 25
+        porcentaje === MATE_COMBO_DISCOUNTS.small
           ? Array.from({ length: Math.min(9, pares) }, (_, i) => i + 1)
           : Array.from({ length: pares - desde + 1 }, (_, i) => pares - i);
       for (const numeroPares of cantidades) {

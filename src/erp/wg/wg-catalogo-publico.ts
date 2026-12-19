@@ -1,3 +1,4 @@
+import { getComplementCatalogPromotions } from '../../pricing/catalog-promotions';
 import type {
   CatalogoProducto,
   CatalogoVariante,
@@ -154,6 +155,11 @@ export function catalogoPublicoWg(
     product.variantes.push({
       id: item.id,
       idPadre: item.padre,
+      promotions: getComplementCatalogPromotions({
+        id: item.id,
+        idPadre: item.padre,
+        grupo,
+      }),
       descripcion: item.descripcion,
       observaciones: null,
       fotoUrl: null,

@@ -451,9 +451,9 @@ describe('PedidoService recalculo de importes', () => {
         { nombre: 'ADH-CIANO-M100', cantidad: 11 },
       ]);
       expect(pedido.productos.map((p) => p.ajuste_porcentaje)).toEqual([
-        27.2, 27.2, 15, 15, 25.64, null,
+        14.3, 14.3, null, null, 12.5, null,
       ]);
-      expect(pedido.productos[4].subtotal).toBe(74360);
+      expect(pedido.productos[4].subtotal).toBe(87500);
       expect(pedido.erp_camino).toBe('NG');
       expect(createRepo.save).toHaveBeenCalledWith(
         expect.objectContaining({ erp_camino: 'NG' }),
@@ -461,8 +461,8 @@ describe('PedidoService recalculo de importes', () => {
     });
 
     it.each([
-      [1, 15, 8500],
-      [10, 22.72, 77280],
+      [1, null, 10000],
+      [10, 9.1, 90900],
     ])(
       'aplica al mate aluminio el tramo de %s unidades',
       async (cantidad, porcentaje, subtotal) => {
@@ -483,7 +483,7 @@ describe('PedidoService recalculo de importes', () => {
           { nombre: 'INS-MATE-BLAN', cantidad },
           { nombre: 'INS-BOMB-NEGR', cantidad },
         ]);
-        const porcentaje = cantidad >= 10 ? 35 : 25;
+        const porcentaje = cantidad >= 10 ? 23.5 : 11.7;
         expect(pedido.productos.map((p) => p.ajuste_porcentaje)).toEqual([
           porcentaje,
           porcentaje,
@@ -506,12 +506,12 @@ describe('PedidoService recalculo de importes', () => {
           {
             nombre: 'INS-MATE-BLAN',
             cantidad: 12,
-            subtotal: 79560,
-            precio_unitario: 6630,
+            subtotal: 93640,
+            precio_unitario: 7803,
           },
-          { nombre: 'INS-BOMB-NEGR', cantidad: 10, subtotal: 65000 },
+          { nombre: 'INS-BOMB-NEGR', cantidad: 10, subtotal: 76500 },
         ],
-        { total: 144560 },
+        { total: 170140 },
       );
       expect(
         pedido.productos.map((p) => [
@@ -520,9 +520,9 @@ describe('PedidoService recalculo de importes', () => {
           p.ajuste_porcentaje,
         ]),
       ).toEqual([
-        ['INS-MATE-BLAN', 10, 35],
-        ['INS-MATE-BLAN', 2, 27.2],
-        ['INS-BOMB-NEGR', 10, 35],
+        ['INS-MATE-BLAN', 10, 23.5],
+        ['INS-MATE-BLAN', 2, 14.3],
+        ['INS-BOMB-NEGR', 10, 23.5],
       ]);
       expect(stockService.reservarStockLote).toHaveBeenCalledWith(
         [
@@ -549,7 +549,7 @@ describe('PedidoService recalculo de importes', () => {
       expect(primero.total).toBe(segundo.total);
       expect(
         primero.productos
-          .filter((p) => p.ajuste_porcentaje === 25)
+          .filter((p) => p.ajuste_porcentaje === 11.7)
           .map((p) => p.nombre)
           .sort(),
       ).toEqual(['INS-BOMB-NEGR', 'INS-MATE-BLAN']);
@@ -561,24 +561,24 @@ describe('PedidoService recalculo de importes', () => {
         { nombre: 'INS-MATE-BLAN', cantidad: 10 },
         { nombre: 'INS-BOMB-NEGR', cantidad: 1 },
       ]);
-      expect(pedido.total).toBe(72900);
+      expect(pedido.total).toBe(85800);
       expect(pedido.productos.map((p) => p.ajuste_porcentaje)).toEqual([
-        27.2, null,
+        14.3, null,
       ]);
     });
 
-    it('evalua menos pares cuando el redondeo produce un total menor', async () => {
+    it('conserva el menor total con precios bajos y redondeo', async () => {
       preparar({ 'INS-MATE-BLAN': '2', 'INS-BOMB-NEGR': '1' });
       const { pedido } = await comprar([
         { nombre: 'INS-MATE-BLAN', cantidad: 12 },
         { nombre: 'INS-BOMB-NEGR', cantidad: 15 },
       ]);
-      expect(pedido.total).toBe(26);
+      expect(pedido.total).toBe(30);
       expect(
         pedido.productos
-          .filter((p) => p.ajuste_porcentaje === 35)
+          .filter((p) => p.ajuste_porcentaje === 23.5)
           .map((p) => p.cantidad),
-      ).toEqual([11, 11]);
+      ).toEqual([12, 12]);
     });
 
     it('elige la distribucion de colores con menor total despues de redondear', async () => {
@@ -596,22 +596,22 @@ describe('PedidoService recalculo de importes', () => {
       const primero = (await comprar(productos)).pedido;
       const segundo = (await comprar([...productos].reverse())).pedido;
       let minimo =
-        Math.round(6 * 6 * 0.728) +
-        Math.round(7 * 6 * 0.728) +
-        Math.round(10 * 0.85);
+        Math.round(6 * 6 * 0.857) +
+        Math.round(7 * 6 * 0.857) +
+        Math.round(10);
       for (let blancos = 0; blancos <= 6; blancos++) {
         for (let negros = 0; negros <= 6; negros++) {
           const pares = blancos + negros;
           if (!pares || pares > 10) continue;
-          const factor = pares >= 10 ? 0.65 : 0.75;
+          const factor = pares >= 10 ? 0.765 : 0.883;
           minimo = Math.min(
             minimo,
             Math.round(6 * blancos * factor) +
-              Math.round(6 * (6 - blancos) * 0.728) +
+              Math.round(6 * (6 - blancos) * 0.857) +
               Math.round(7 * negros * factor) +
-              Math.round(7 * (6 - negros) * 0.728) +
+              Math.round(7 * (6 - negros) * 0.857) +
               Math.round(pares * factor) +
-              Math.round((10 - pares) * 0.85),
+              Math.round(10 - pares),
           );
         }
       }
@@ -622,7 +622,7 @@ describe('PedidoService recalculo de importes', () => {
     it('compara el cupon contra el combo sin acumularlos', async () => {
       preparar();
       cuponService.resolverPorcentajePorModalidad.mockResolvedValue({
-        porcentajeAplicado: 30,
+        porcentajeAplicado: 20,
       });
       const productos = [
         { nombre: 'INS-MATE-BLAN', cantidad: 1 },
@@ -631,7 +631,7 @@ describe('PedidoService recalculo de importes', () => {
       const individual = (await comprar(productos, { codigo_cupon: 'CUPON' }))
         .pedido;
       expect(individual.productos.map((p) => p.ajuste_porcentaje)).toEqual([
-        30, 30,
+        20, 20,
       ]);
       const combo = (
         await comprar(
@@ -639,7 +639,7 @@ describe('PedidoService recalculo de importes', () => {
           { codigo_cupon: 'CUPON' },
         )
       ).pedido;
-      expect(combo.productos.map((p) => p.ajuste_porcentaje)).toEqual([35, 35]);
+      expect(combo.productos.map((p) => p.ajuste_porcentaje)).toEqual([23.5, 23.5]);
       expect(combo.descuento_cupon).toBeUndefined();
       cuponService.resolverPorcentajePorModalidad.mockResolvedValue({
         porcentajeAplicado: 40,
@@ -662,16 +662,16 @@ describe('PedidoService recalculo de importes', () => {
           {
             nombre: 'INS-MATE-BLAN',
             cantidad: 2,
-            precio_unitario: 9680,
+            precio_unitario: 11392.15,
             subtotal: 24200,
           },
           { nombre: 'INS-BOMB-NEGR', cantidad: 1 },
         ],
-        { factura_tipo: 'B', total: 28435 },
+        { factura_tipo: 'B', total: 33468.6 },
       );
-      expect(pedido.total).toBe(28435);
+      expect(pedido.total).toBe(33468.6);
       expect(pedido.productos.map((p) => p.subtotal)).toEqual([
-        7500, 8500, 7500,
+        8830, 10000, 8830,
       ]);
     });
 

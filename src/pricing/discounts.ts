@@ -33,13 +33,13 @@ const isHellbot3DPen = (item: ComplementInput): boolean =>
 
 // El padre de los vasos agrupa capacidades diferentes; cada SKU cuenta por separado.
 const COMPLEMENT_TIERS: Record<string, number> = {
-  'VASO-ALUM-500ML': 21.29,
-  'VASO-ALUM-600ML': 22.72,
-  'VASO-ALUM-1L': 19.6,
-  'MATE-ALUM-140': 22.72,
-  'INS-MATE-GENE': 27.2,
-  'INS-TAZA-GENE': 25.64,
-  'INS-VASO-MILK-GENE': 32.01,
+  'VASO-ALUM-500ML': 7.4,
+  'VASO-ALUM-600ML': 9.1,
+  'VASO-ALUM-1L': 5.4,
+  'MATE-ALUM-140': 9.1,
+  'INS-MATE-GENE': 14.3,
+  'INS-TAZA-GENE': 12.5,
+  'INS-VASO-MILK-GENE': 20,
 };
 
 const COMPLEMENT_PRESENTATIONS: Record<string, string> = {
@@ -79,15 +79,24 @@ export const getComplementDiscountPercentage = (
   if (!presentation) return 0;
   const differentialDiscount = COMPLEMENT_TIERS[presentation];
   if (differentialDiscount === undefined) return 0;
-  return quantity >= 10 ? differentialDiscount : 15;
+  return quantity >= 10 ? differentialDiscount : 0;
 };
+
+export const MATE_COMBO_DISCOUNTS = { small: 11.7, bulk: 23.5 } as const;
+
+export const MATE_COMBO_SKUS = {
+  mate: ['INS-MATE-BLAN', 'INS-MATE-NEGR'],
+  bombilla: ['INS-BOMB-NEGR'],
+} as const;
 
 export const getMateComboComponent = (
   item: ComplementInput,
 ): 'mate' | 'bombilla' | null => {
   if (!isComplement(item)) return null;
-  if (item.id === 'INS-MATE-BLAN' || item.id === 'INS-MATE-NEGR') return 'mate';
-  return item.id === 'INS-BOMB-NEGR' ? 'bombilla' : null;
+  for (const role of ['mate', 'bombilla'] as const) {
+    if ((MATE_COMBO_SKUS[role] as readonly string[]).includes(item.id)) return role;
+  }
+  return null;
 };
 
 export const ELIGIBLE_BRANDS_FOR_QUANTITY_DISCOUNT = [

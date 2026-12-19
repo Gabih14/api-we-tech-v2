@@ -44,17 +44,19 @@ describe('complementos', () => {
   );
 
   it.each([
-    ['VASO-ALUM-500ML', 21.29],
-    ['VASO-ALUM-600ML', 22.72],
-    ['VASO-ALUM-1L', 19.6],
-    ['MATE-ALUM-140', 22.72],
-    ['INS-MATE-BLAN', 27.2],
-    ['INS-MATE-NEGR', 27.2],
-    ['INS-TAZA-NEGR', 25.64],
-    ['INS-VASO-MILK', 32.01],
+    ['VASO-ALUM-500ML', 7.4],
+    ['VASO-ALUM-600ML', 9.1],
+    ['VASO-ALUM-1L', 5.4],
+    ['MATE-ALUM-140', 9.1],
+    ['INS-MATE-BLAN', 14.3],
+    ['INS-MATE-NEGR', 14.3],
+    ['INS-TAZA-NEGR', 12.5],
+    ['INS-VASO-MILK', 20],
   ])('conserva porcentajes decimales de %s', (id, porcentaje) => {
     const item = { id, grupo: COMPLEMENT_CATEGORY };
-    expect(getComplementDiscountPercentage(item, 9)).toBe(15);
+    for (const quantity of [1, 5, 9]) {
+      expect(getComplementDiscountPercentage(item, quantity)).toBe(0);
+    }
     expect(getComplementDiscountPercentage(item, 10)).toBe(porcentaje);
     expect(getComplementDiscountPercentage(item, 11)).toBe(porcentaje);
     expect(
@@ -62,7 +64,7 @@ describe('complementos', () => {
     ).toBe(0);
   });
 
-  it('agrupa por presentacion y conserva 15% fuera de la tabla', () => {
+  it('agrupa por presentacion y no descuenta fuera de la tabla', () => {
     const item = (id: string, idPadre?: string) => ({
       id,
       idPadre,

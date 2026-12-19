@@ -1,3 +1,4 @@
+import { getComplementCatalogPromotions } from '../../pricing/catalog-promotions';
 import type {
   CatalogoProducto,
   CatalogoVariante,
@@ -191,6 +192,11 @@ export function proyectarCatalogoWg(
         return {
           ...metadatos,
           idPadre: item?.padre ?? null,
+          promotions: getComplementCatalogPromotions({
+            id: variante.id,
+            idPadre: item?.padre,
+            grupo: producto.grupo,
+          }),
           descripcion: item?.descripcion ?? variante.descripcion,
           visible: variante.visible && publicable,
           precioVtaCotizadoMin: publicable ? precio : null,

@@ -33,13 +33,13 @@ const importe = (
 
 describe('combo mate + bombilla', () => {
   it.each([
-    [1, '25.00'],
-    [9, '25.00'],
-    [10, '35.00'],
+    [1, '11.70'],
+    [9, '11.70'],
+    [10, '23.50'],
   ])('%i pares descuentan %s', (pares, descuento) => {
     expect(
       resumen([
-        fila('MATE', pares, 10000, '15.00'),
+        fila('MATE', pares, 10000, pares >= 10 ? '14.30' : '0.00'),
         fila('BOMBILLA', pares, 10000),
       ]),
     ).toEqual([[[pares, descuento]], [[pares, descuento]]]);
@@ -49,23 +49,23 @@ describe('combo mate + bombilla', () => {
     expect(
       resumen([
         fila('OTRO', 4, 500, '15.00'),
-        fila('MATE', 12, 10000, '27.20'),
+        fila('MATE', 12, 10000, '14.30'),
         fila('BOMBILLA', 10, 10000),
       ]),
     ).toEqual([
       [[4, '15.00']],
       [
-        [10, '35.00'],
-        [2, '27.20'],
+        [10, '23.50'],
+        [2, '14.30'],
       ],
-      [[10, '35.00']],
+      [[10, '23.50']],
     ]);
   });
 
   it('conserva el descuento individual o cupon si conviene mas', () => {
     expect(
-      resumen([fila('MATE', 10, 10000, '27.20'), fila('BOMBILLA', 1, 100)]),
-    ).toEqual([[[10, '27.20']], [[1, '0.00']]]);
+      resumen([fila('MATE', 10, 10000, '14.30'), fila('BOMBILLA', 1, 100)]),
+    ).toEqual([[[10, '14.30']], [[1, '0.00']]]);
     expect(
       resumen([
         fila('MATE', 10, 10000, '40.00'),
@@ -86,7 +86,7 @@ describe('combo mate + bombilla', () => {
         [12, 3, 20],
         [8, 9, 14],
       ]) {
-        const tier = qa + qb >= 10 ? '27.20' : '15.00';
+        const tier = qa + qb >= 10 ? '14.30' : '0.00';
         const filas = [
           fila('MATE-A', qa, a, tier),
           fila('MATE-B', qb, b, tier),
@@ -98,7 +98,7 @@ describe('combo mate + bombilla', () => {
             const pares = x + y;
             if (!pares || pares > qc) continue;
             const usados = [x, y, pares];
-            const descuento = pares >= 10 ? '35.00' : '25.00';
+            const descuento = pares >= 10 ? '23.50' : '11.70';
             const valor = importe(
               filas.flatMap((f, i) => [
                 { ...f, cantidad: usados[i], descuento },

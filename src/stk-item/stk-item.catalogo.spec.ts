@@ -32,13 +32,16 @@ describe('StkItemService clave de catálogo', () => {
         new Map([[id, []]]),
       );
       expect(producto.variantes[0].promotionalPrice).toBe('31915.06');
+      expect(producto.variantes[0].promotions).toMatchObject([
+        { kind: 'INDIVIDUAL', paymentMethod: 'transfer', tiers: [{ minimumQuantity: 1, maximumQuantity: null, percentage: 6.38 }] },
+      ]);
     },
   );
 
   const claveProducto = (item: object, atributos: object[] = []) =>
     (StkItemService.prototype as any).claveProducto(item, atributos);
 
-  it('expone el 15% base de transferencia para complementos', () => {
+  it('expone los tramos de complementos sin promocion base', () => {
     const service = Object.create(StkItemService.prototype);
     const producto = service.armarProducto(
       'item:INS-MATE-BLAN',
@@ -57,7 +60,11 @@ describe('StkItemService clave de catálogo', () => {
       ],
       new Map([['INS-MATE-BLAN', []]]),
     );
-    expect(producto.variantes[0].promotionalPrice).toBe('8500.00');
+    expect(producto.variantes[0].promotionalPrice).toBeNull();
+    expect(producto.variantes[0].promotions).toMatchObject([
+      { kind: 'QUANTITY', quantityGroup: 'INS-MATE-GENE', tiers: [{ minimumQuantity: 10, maximumQuantity: null, percentage: 14.3 }] },
+      { id: 'combo:mate-bombilla', kind: 'COMBO' },
+    ]);
   });
 
   it('no publica promocion para complementos sin descuento diferencial', () => {

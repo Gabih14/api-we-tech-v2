@@ -398,11 +398,11 @@ describe('CheckoutWgV3Service', () => {
       expect(
         quote.contratoWg.items.map((i) => [i.item, i.cantidad, i.ajuste]),
       ).toEqual([
-        ['INS-BOMB-NEGR', 1, -25],
-        ['INS-MATE-BLAN', 1, -25],
-        ['INS-MATE-BLAN', 1, -15],
+        ['INS-BOMB-NEGR', 1, -11.7],
+        ['INS-MATE-BLAN', 1, -11.7],
+        ['INS-MATE-BLAN', 1, 0],
       ]);
-      expect(quote.totalCentavos).toBe('23500');
+      expect(quote.totalCentavos).toBe('27660');
       const online = await service.quote(
         {
           ...request(1),
@@ -430,8 +430,8 @@ describe('CheckoutWgV3Service', () => {
         { sku: 'INS-MATE-NEGR', cantidad: 4 },
       );
       expect(quote.lineas.map((line) => line.descuentoPorcentaje)).toEqual([
-        '27.20',
-        '27.20',
+        '14.30',
+        '14.30',
       ]);
       expect(attributes.leerIdentidades).not.toHaveBeenCalled();
     });
