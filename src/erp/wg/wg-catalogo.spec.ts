@@ -96,6 +96,9 @@ describe('Catalogo WG: proyeccion exacta y estructura React', () => {
       ]);
       const [salida] = proyectarCatalogoWg(ng, remotos, undefined, 'PES');
       expect(salida.variantes[0].promotionalPrice).toBe('31915.06');
+      expect(salida.variantes[0].promotions).toMatchObject([
+        { kind: 'INDIVIDUAL', tiers: [{ minimumQuantity: 1, percentage: 6.38 }] },
+      ]);
     },
   );
 

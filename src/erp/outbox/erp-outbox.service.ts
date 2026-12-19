@@ -421,6 +421,9 @@ export class ErpOutboxService {
     const candidatas = await repo
       .createQueryBuilder('o')
       .where("erp_camino = 'WG' AND " + listaParaReclamar)
+      // V5 tiene su propio puerto financiero aislado y deshabilitado. El worker
+      // historico no puede reclamar esos avisos, ni siquiera al vencer su lease.
+      .andWhere("o.accion IN ('ENVIAR', 'CONCILIAR', 'VERIFICAR_PAGO')")
       .andWhere(
         `NOT EXISTS (
         SELECT 1 FROM erp_outbox anterior WHERE anterior.pedido_id = o.pedido_id

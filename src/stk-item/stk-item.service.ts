@@ -13,6 +13,10 @@ import {
   FILAMENT_CATEGORIES,
   getComplementDiscountPercentage,
 } from '../pricing/discounts';
+import {
+  getComplementCatalogPromotions,
+  type CatalogPromotion,
+} from '../pricing/catalog-promotions';
 
 /** Proyección pública de un atributo (nada de la fila entera). */
 export interface ItemAtributo {
@@ -85,8 +89,10 @@ export interface CatalogoVariante {
   precioVtaCotizadoMin: string | null;
   /** Precio de la lista "MINORISTA CON IVA" cotizado; cae al precio normal si no existe. */
   invoicePrice: string | null;
-  /** Precio con el 15% base por transferencia; null si no tiene promocion base. */
+  /** Precio con descuento base por transferencia; null si no tiene promocion base. */
   promotionalPrice: string | null;
+  /** Promociones de complementos, informativas y compatibles con el precio actual. */
+  promotions?: CatalogPromotion[];
   /** Precio de la lista MAYORISTA cotizado. */
   wholesalePrice?: string | null;
   /** Disponible para vender: cantidad menos comprometido por deposito, minimo 0. */
@@ -747,6 +753,7 @@ export class StkItemService {
           precioVtaCotizadoMin: precio != null ? precio.toFixed(2) : null,
           invoicePrice: invoice != null ? invoice.toFixed(2) : null,
           promotionalPrice: promo != null ? promo.toFixed(2) : null,
+          promotions: getComplementCatalogPromotions(item),
           ...(includeVariantWholesale
             ? {
                 wholesalePrice: wholesale != null ? wholesale.toFixed(2) : null,

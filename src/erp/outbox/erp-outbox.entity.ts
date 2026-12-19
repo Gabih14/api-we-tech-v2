@@ -9,7 +9,13 @@ export type EstadoOutbox =
   | 'COMPLETADA'
   | 'BLOQUEADA'
   | 'REVISION';
-export type AccionOutbox = 'ENVIAR' | 'CONCILIAR' | 'VERIFICAR_PAGO';
+export type AccionOutbox =
+  | 'ENVIAR'
+  | 'CONCILIAR'
+  | 'VERIFICAR_PAGO'
+  | 'V5_ENVIAR'
+  | 'V5_CONCILIAR'
+  | 'V5_VERIFICAR';
 export type EventoPagoWg = {
   medio: CobroWg['medio'];
   referencia: string | null;

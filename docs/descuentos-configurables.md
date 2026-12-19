@@ -64,3 +64,14 @@ El selector y el tramo equivalentes para administrar la regla por API son:
 
 Las evaluaciones sombra excluyen envio y datos personales. Un fallo del motor o
 de sus tablas nunca modifica ni rechaza el pedido o la cotizacion WG.
+
+## Complementos desde 2026-12-19
+
+Ejecutar `migrations/20261219_update_complement_discounts.sql` al desplegar el
+cambio de descuentos. Copia el conjunto publicado, elimina el tramo individual
+1 a 9 de aluminio e insertos y actualiza sus porcentajes desde 10 unidades.
+El combo mate y bombilla queda en 11,7% para 1 a 9 pares y 23,5% desde 10.
+Conserva lapices, filamentos, componentes, borradores e historial.
+La migracion exige las ocho reglas iniciales habilitadas con sus nombres y tipos;
+si la configuracion fue personalizada, aborta para revisarla antes de publicar.
+Repetirla con su version aun publicada no genera otra version.

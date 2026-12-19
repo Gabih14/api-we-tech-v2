@@ -11,6 +11,7 @@ setDefaultResultOrder('ipv4first');
 
 async function bootstrap() {
   const app = await NestFactory.create(AppModule);
+  app.enableShutdownHooks();
   app.getHttpAdapter().getInstance().set('trust proxy', 1);
 
   const defaultAllowedOrigins = [

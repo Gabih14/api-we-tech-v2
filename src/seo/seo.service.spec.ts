@@ -64,7 +64,7 @@ describe('SeoService', () => {
     ]);
   });
 
-  it('publica el precio base de transferencia de complementos', async () => {
+  it('no publica promocion individual de complementos por debajo de diez unidades', async () => {
     getCatalogo.mockResolvedValue([
       productoCatalogo({
         grupo: 'COMPLEMENTOS PARA IMPRESION 3D',
@@ -72,13 +72,13 @@ describe('SeoService', () => {
           varianteCatalogo({
             id: 'INS-MATE-BLAN',
             precioVtaCotizadoMin: '10000',
-            promotionalPrice: '8500',
+            promotionalPrice: null,
           }),
         ],
       }),
     ]);
     await expect(service.getProducts()).resolves.toMatchObject([
-      { precio: 10000, precioPromocional: 8500 },
+      { precio: 10000, precioPromocional: null },
     ]);
   });
 

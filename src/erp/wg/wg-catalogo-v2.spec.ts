@@ -98,7 +98,7 @@ describe('V2: catalogo comercial WG sin NG', () => {
   );
 
   it.each([
-    ['INS-MATE-BLAN', 'COMPLEMENTOS PARA IMPRESION 3D', '8500.00'],
+    ['INS-MATE-BLAN', 'COMPLEMENTOS PARA IMPRESION 3D', null],
     ['ADH-CIANO-M100', 'COMPLEMENTOS PARA IMPRESION 3D', null],
     ['HB-LAPIZ3DX-BLANCO', 'COMPLEMENTOS PARA IMPRESION 3D', null],
     ['HB-LAPIZ3D-BLANCO', 'OTROS', null],
@@ -108,6 +108,20 @@ describe('V2: catalogo comercial WG sin NG', () => {
       precios: { MINORISTA: { precio: '10000.0000', moneda: 'PES' } },
     }));
     expect(p.variantes[0].promotionalPrice).toBe(promo);
+  });
+
+  it('publica tramos y componentes en el catalogo WG sin precio promocional base', () => {
+    const [p] = project(raw({ id: 'INS-MATE-BLAN', grupo: 'COMPLEMENTOS PARA IMPRESION 3D' }));
+    expect(p.variantes[0]).toMatchObject({
+      promotionalPrice: null,
+      promotions: [
+        { kind: 'QUANTITY', quantityGroup: 'INS-MATE-GENE', tiers: [{ minimumQuantity: 10, percentage: 14.3 }] },
+        { kind: 'COMBO', quantityUnit: 'pairs', components: [
+          { role: 'mate', skus: ['INS-MATE-BLAN', 'INS-MATE-NEGR'] },
+          { role: 'bombilla', skus: ['INS-BOMB-NEGR'] },
+        ] },
+      ],
+    });
   });
 
   it.each([

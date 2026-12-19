@@ -1,3 +1,4 @@
+import { MATE_COMBO_DISCOUNTS } from '../../pricing/discounts';
 import { decimalUnits, subtotalLineaCentavos } from './checkout-wg-v3.domain';
 import type { LineaCotizacionWgV3 } from './checkout-wg-v3.types';
 
@@ -13,13 +14,13 @@ export interface RenglonCombo extends TramoPrecio {
 }
 
 const ESCALONES = [
-  { descuento: '25.00', minimo: 1, maximo: 9 },
-  { descuento: '35.00', minimo: 10, maximo: Infinity },
+  { descuento: MATE_COMBO_DISCOUNTS.small.toFixed(2), minimo: 1, maximo: 9 },
+  { descuento: MATE_COMBO_DISCOUNTS.bulk.toFixed(2), minimo: 10, maximo: Infinity },
 ] as const;
 
 /**
- * Combo mate + bombilla por transferencia, con la regla de la tienda: 25% de 1 a
- * 9 pares y 35% desde 10. Reemplaza al descuento individual o cupon de las
+ * Combo mate + bombilla por transferencia, con la regla de la tienda: 11,7% de 1 a
+ * 9 pares y 23,5% desde 10. Reemplaza al descuento individual o cupon de las
  * unidades apareadas, no se acumula, y solo se aplica si baja el total. Las
  * unidades sobrantes conservan su descuento en un tramo separado.
  */

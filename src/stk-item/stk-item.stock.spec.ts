@@ -1,7 +1,7 @@
 import { StkItemService } from './stk-item.service';
 
 describe('StkItemService stock disponible', () => {
-  it('suma cantidad sin volver a descontar comprometido', () => {
+  it('suma el disponible por deposito y limita cada deposito a cero', () => {
     const item = {
       stkExistencias: [
         { cantidad: '3', comprometido: '2' },
@@ -11,7 +11,7 @@ describe('StkItemService stock disponible', () => {
 
     const stock = (StkItemService.prototype as any).stockDisponible(item);
 
-    expect(stock).toBe(4);
+    expect(stock).toBe(1);
   });
 
   it('no publica existencias negativas', () => {
