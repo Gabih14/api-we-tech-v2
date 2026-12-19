@@ -107,6 +107,7 @@ function getConfiguredRateLimit(
       imports: [ConfigModule],
       name: 'back',
       useFactory: (config: ConfigService) => ({
+        name: 'back',
         type: 'mysql',
         host: config.get<string>('BACK_DB_HOST'),
         port: +config.get<number>('BACK_DB_PORT', 3306),
