@@ -76,7 +76,7 @@ function catalogoNg() {
 
 describe('Catalogo WG: proyeccion exacta y estructura React', () => {
   it.each(['BLANCO', 'NEGRO'])(
-    'publica 6,38%% para lapiz 3D %s con precio WG',
+    'publica 12%% para lapiz 3D %s con precio WG',
     (color) => {
       const ng = catalogoNg();
       const id = `HB-LAPIZ3D-${color}`;
@@ -95,9 +95,9 @@ describe('Catalogo WG: proyeccion exacta y estructura React', () => {
         ],
       ]);
       const [salida] = proyectarCatalogoWg(ng, remotos, undefined, 'PES');
-      expect(salida.variantes[0].promotionalPrice).toBe('31915.06');
+      expect(salida.variantes[0].promotionalPrice).toBe('29999.20');
       expect(salida.variantes[0].promotions).toMatchObject([
-        { kind: 'INDIVIDUAL', tiers: [{ minimumQuantity: 1, percentage: 6.38 }] },
+        { kind: 'INDIVIDUAL', tiers: [{ minimumQuantity: 1, percentage: 12 }] },
       ]);
     },
   );

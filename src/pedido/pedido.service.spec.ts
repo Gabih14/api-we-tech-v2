@@ -420,7 +420,7 @@ describe('PedidoService recalculo de importes', () => {
     });
 
     it.each(['transfer', 'online'] as const)(
-      'aplica 6,38%% a todos los colores de lapiz 3D solo por transferencia: %s',
+      'aplica 12%% a todos los colores de lapiz 3D solo por transferencia: %s',
       async (metodo_pago) => {
         preparar();
         const { pedido } = await comprar(
@@ -431,10 +431,10 @@ describe('PedidoService recalculo de importes', () => {
           { metodo_pago },
         );
         expect(pedido.productos.map((p) => p.ajuste_porcentaje)).toEqual(
-          metodo_pago === 'transfer' ? [6.38, 6.38] : [null, null],
+          metodo_pago === 'transfer' ? [12, 12] : [null, null],
         );
         expect(pedido.productos.map((p) => p.subtotal)).toEqual(
-          metodo_pago === 'transfer' ? [9362, 93620] : [10000, 100000],
+          metodo_pago === 'transfer' ? [8800, 88000] : [10000, 100000],
         );
       },
     );

@@ -8,11 +8,18 @@ import type { CheckoutWgIntento } from '../checkout-wg-intento.entity';
  */
 export function fuenteEnMemoria() {
   let rows = new Map<string, CheckoutWgIntento>();
+  let pedidos: {
+    id: number;
+    external_id: string;
+    total_wg_centavos: string;
+    consumidor_hash: string;
+  }[] = [];
   let cola: Promise<unknown> = Promise.resolve();
-  const estado = { fallarGuardado: 0 };
+  const estado = { fallarGuardado: 0, perderAckDespuesCommit: 0 };
   const transaction = (work: (m: unknown) => Promise<unknown>) => {
     const run = async () => {
       const copia = structuredClone(rows);
+      const copiaPedidos = structuredClone(pedidos);
       const buscar = (where: object) =>
         structuredClone(
           [...copia.values()].find((r) =>
@@ -20,7 +27,23 @@ export function fuenteEnMemoria() {
           ) ?? null,
         );
       const result = await work({
-        query: () => Promise.resolve([{ ahora: String(Date.now()) }]),
+        query: (sql: string, args: unknown[] = []) => {
+          if (sql.startsWith('SELECT id FROM pedido'))
+            return Promise.resolve(
+              copiaPedidos.filter((p) => p.external_id === args[0]),
+            );
+          if (sql.startsWith('INSERT INTO pedido')) {
+            const id = copiaPedidos.length + 1;
+            copiaPedidos.push({
+              id,
+              external_id: String(args[0]),
+              consumidor_hash: String(args[1]),
+              total_wg_centavos: String(args[5]),
+            });
+            return Promise.resolve({ insertId: id });
+          }
+          return Promise.resolve([{ ahora: String(Date.now()) }]);
+        },
         findOneBy: (_: unknown, where: object) =>
           Promise.resolve(buscar(where)),
         findOne: (_: unknown, o: { where: object }) =>
@@ -45,6 +68,12 @@ export function fuenteEnMemoria() {
         },
       });
       rows = copia;
+      pedidos = copiaPedidos;
+      if (
+        estado.perderAckDespuesCommit &&
+        --estado.perderAckDespuesCommit === 0
+      )
+        throw Error('ACK de commit perdido');
       return result;
     };
     const next = cola.then(run, run);
@@ -55,5 +84,6 @@ export function fuenteEnMemoria() {
     back: { transaction } as unknown as DataSource,
     estado,
     rows: () => [...rows.values()],
+    pedidos: () => structuredClone(pedidos),
   };
 }

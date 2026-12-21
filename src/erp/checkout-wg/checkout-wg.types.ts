@@ -95,6 +95,17 @@ export interface PagoLocalCheckoutWg extends OperacionLocalCheckoutWg {
   /** Identidad estable para preparar/consultar sin crear otra intencion. */
   operacion?: string;
   referencia?: string;
+  /** Internal verification journal; never raw callbacks, tokens or payment bodies. */
+  verificacionesNave?: Record<string, ObservacionNaveCheckoutWg>;
+}
+export interface ObservacionNaveCheckoutWg {
+  solicitudId: string;
+  pagoId: string;
+  estado: 'INCIERTO' | 'PENDIENTE' | 'VERIFICADO' | 'REVISION';
+  codigo: string;
+  fondosVerificados: boolean;
+  actualizadoMs: string;
+  registroFinancieroId?: string;
 }
 export interface ErrorLocalCheckoutWg {
   codigo:

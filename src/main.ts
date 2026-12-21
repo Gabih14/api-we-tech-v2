@@ -35,7 +35,7 @@ async function bootstrap() {
   app.enableCors({
     origin: allowedOrigins,
     methods: 'GET,POST,PUT,DELETE,PATCH,OPTIONS',
-    allowedHeaders: 'Content-Type,Authorization,X-Tienda-CSRF',
+    allowedHeaders: 'Content-Type,Authorization,X-Tienda-CSRF,Idempotency-Key',
     credentials: true, // Permitir cookies y autenticación
   });
 

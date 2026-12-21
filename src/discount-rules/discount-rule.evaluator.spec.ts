@@ -62,7 +62,7 @@ describe('configurable discount evaluator', () => {
       category: 'COMPLEMENTOS PARA IMPRESION 3D',
       anyOf: [{ skuPrefixes: ['HB-LAPIZ3D-'] }],
     },
-    [{ minimumQuantity: 1, transferPercentage: 6.38 }],
+    [{ minimumQuantity: 1, transferPercentage: 12 }],
   );
 
   it.each(['BLANCO', 'NEGRO', 'AZUL', 'COLOR-NUEVO'])(
@@ -119,11 +119,11 @@ describe('configurable discount evaluator', () => {
     const pen = product({
       sku: 'HB-LAPIZ3D-BLANCO',
       category: 'COMPLEMENTOS PARA IMPRESION 3D',
-      couponPercentage: 10,
+      couponPercentage: 15,
     });
     expect(
       evaluateDiscountRules([pen], [penRule], 'transfer').lines[0],
-    ).toMatchObject({ percentage: 10, origin: 'coupon' });
+    ).toMatchObject({ percentage: 15, origin: 'coupon' });
     expect(
       selectorMatches(
         {

@@ -1,5 +1,6 @@
 import { Module } from '@nestjs/common';
 import { validateErpConfig } from './erp/erp.config';
+import { CheckoutWgHttpModule } from './erp/checkout-wg/checkout-wg-http.module';
 import { ErpDataSource } from './erp/erp-data-source';
 import { ErpWriteGuard } from './erp/erp-write.guard';
 import { ScheduleModule } from '@nestjs/schedule';
@@ -154,6 +155,7 @@ function getConfiguredRateLimit(
     AdminTaxonomiaModule,
     DevelopmentRoutesModule.register(),
     CheckoutWgV3Module,
+    CheckoutWgHttpModule.register(),
     DiscountRuleModule,
   ],
   providers: [

@@ -353,6 +353,8 @@ export class CheckoutWgFinancieroService {
       row.pedido_id = pedido.id;
     else if (row.pedido_id !== null) motivo = 'pedido_no_es_wg_inequivoco';
     const n = BigInt(e.importeCentavos);
+    if (e.revisionVerificacion === 'IMPORTE_NO_COINCIDE')
+      motivo ??= 'importe_verificado_distinto_de_cotizacion';
     const cuerpo =
       e.moneda === 'ARS' &&
       n <= BigInt(Number.MAX_SAFE_INTEGER) &&
@@ -478,6 +480,8 @@ export class CheckoutWgFinancieroService {
       ) ||
       (raw.tarjeta !== undefined &&
         !['debito', 'credito'].includes(raw.tarjeta)) ||
+      (raw.revisionVerificacion !== undefined &&
+        raw.revisionVerificacion !== 'IMPORTE_NO_COINCIDE') ||
       (raw.operacionPreparacion !== undefined &&
         (typeof raw.operacionPreparacion !== 'string' ||
           !/^[A-Za-z0-9._:-]{1,128}$/.test(raw.operacionPreparacion)))
@@ -503,6 +507,9 @@ export class CheckoutWgFinancieroService {
         ? { operacionPreparacion: raw.operacionPreparacion }
         : {}),
       ...(raw.fueraDeTermino ? { fueraDeTermino: true } : {}),
+      ...(raw.revisionVerificacion
+        ? { revisionVerificacion: raw.revisionVerificacion }
+        : {}),
       acreditado: true,
       identidadVerificada: true,
     };

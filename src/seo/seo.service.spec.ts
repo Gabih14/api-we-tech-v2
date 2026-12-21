@@ -92,13 +92,13 @@ describe('SeoService', () => {
             varianteCatalogo({
               id: `HB-LAPIZ3D-${color}`,
               precioVtaCotizadoMin: '34090',
-              promotionalPrice: '31915.06',
+              promotionalPrice: '29999.20',
             }),
           ],
         }),
       ]);
       await expect(service.getProducts()).resolves.toMatchObject([
-        { precio: 34090, precioPromocional: 31915.06 },
+        { precio: 34090, precioPromocional: 29999.2 },
       ]);
     },
   );

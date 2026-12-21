@@ -67,7 +67,7 @@ Fragmento de una variante con precio de lista de $10.000:
 | `tiers` | Limites inclusivos; `maximumQuantity: null` significa sin maximo. Fuera de los tramos no hay descuento de esa promocion. `percentage: 14.3` significa 14,3%, no 0,143. |
 | `components` | Solo combos. Cada componente requiere `quantity` unidades de cualquiera de sus `skus`; los colores son alternativas. |
 
-Los lapices publican un tramo `INDIVIDUAL` desde 1 unidad al 6,38% y mantienen
+Los lapices publican un tramo `INDIVIDUAL` desde 1 unidad al 12% y mantienen
 su `promotionalPrice`. Aluminio e insertos mantienen `promotionalPrice: null`:
 su promocion individual comienza en 10 unidades. La bombilla publica solamente
 el combo; Milkshake publica solamente su descuento por cantidad.

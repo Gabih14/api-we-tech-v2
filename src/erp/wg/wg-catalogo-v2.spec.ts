@@ -90,7 +90,7 @@ describe('V2: catalogo comercial WG sin NG', () => {
       }));
       expect(p.variantes[0]).toMatchObject({
         precioVtaCotizadoMin: '34090.0000',
-        promotionalPrice: '31915.06',
+        promotionalPrice: '29999.20',
         stock: 0,
         atributos: [],
       });

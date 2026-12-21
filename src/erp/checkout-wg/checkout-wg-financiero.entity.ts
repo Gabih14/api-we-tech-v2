@@ -12,6 +12,8 @@ export interface PagoVerificadoCheckoutWg {
   tarjeta?: 'debito' | 'credito';
   operacionPreparacion?: string;
   fueraDeTermino?: boolean;
+  /** Trusted verifier only; captured funds are retained without dispatch. */
+  revisionVerificacion?: 'IMPORTE_NO_COINCIDE';
   acreditado: true;
   identidadVerificada: true;
 }

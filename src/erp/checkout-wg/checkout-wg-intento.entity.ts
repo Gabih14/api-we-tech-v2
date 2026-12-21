@@ -18,6 +18,9 @@ export class CheckoutWgIntento {
   @Column({ type: 'char', length: 64, unique: true }) clave_hash: string;
   @Column({ type: 'char', length: 64 }) solicitud_hash: string;
   @Column({ type: 'varchar', length: 64, unique: true }) external_id: string;
+  @Column({ type: 'int', nullable: true, unique: true }) pedido_id?:
+    | number
+    | null;
   @Column({ type: 'varchar', length: 24 }) estado: EstadoIntentoCheckoutWg;
   @Column({ type: 'json' }) solicitud:
     | SolicitudIntentoCheckoutWg
