@@ -8,6 +8,32 @@ export interface PreparacionPagoWg {
   moneda: 'ARS';
   totalCentavos: string;
   reservaVenceEnMs: string;
+  /** Datos congelados por backend. React nunca aporta precios ni identidad. */
+  nave?: {
+    productos: {
+      id: string;
+      nombre: string;
+      descripcion: string;
+      cantidad: number;
+      precioUnitarioCentavos: string;
+    }[];
+    comprador: {
+      usuarioId: string;
+      tipoDocumento: 'DNI' | 'CUIT';
+      numeroDocumento: string;
+      email: string;
+      nombre: string;
+      telefono: string;
+      domicilio: {
+        calle1: string;
+        calle2: string;
+        ciudad: string;
+        region: string;
+        pais: 'AR';
+        codigoPostal: string;
+      };
+    };
+  };
 }
 
 /** Puerto interno: no define ni inventa todavia el contrato HTTP de Nave. */

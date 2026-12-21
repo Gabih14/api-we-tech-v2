@@ -15,6 +15,14 @@ import { CheckoutWgHttpService } from './checkout-wg-http.service';
 import { TiendaModule } from '../../tienda/tienda.module';
 import { WgApiClient } from '../wg/wg-api.client';
 import { ReservaWgHttp } from './reserva-wg-http.adapter';
+import { CheckoutWgPagoService } from './checkout-wg-pago.service';
+import { CheckoutWgPagoHttpController } from './checkout-wg-pago-http.controller';
+import { CheckoutWgPagoHttpService } from './checkout-wg-pago-http.service';
+import { PagoWgDeshabilitado, PagoWgPort } from './pago-wg.port';
+import {
+  PagoNaveSandboxV401,
+  TransportePreparacionNaveFetch,
+} from './nave-preparacion-cliente';
 
 /** Doble cierre: publicar rutas de ensayo no autoriza por si solo un ALTA. */
 export function crearPuertoReservaHttp(
@@ -34,6 +42,42 @@ export function crearPuertoReservaHttp(
   return new ReservaWgHttp(client, true);
 }
 
+/** El manual 2024 se acepta solo con doble flag de homologacion. */
+export function crearPuertoPagoNaveSandbox(config: ConfigService): PagoWgPort {
+  if (config.get('CHECKOUT_WG_NAVE_SANDBOX_ACTIVO', 'false') !== 'true')
+    return new PagoWgDeshabilitado();
+  if (
+    config.get('APP_ENV') !== 'test' ||
+    config.get('CHECKOUT_WG_HTTP_ACTIVO', 'false') !== 'true' ||
+    config.get('NAVE_SANDBOX_CONTRATO_V401_CONFIRMADO', 'false') !== 'true' ||
+    String(config.get('ERP_SOLO_LECTURA', 'false')) !== 'true' ||
+    String(config.get('WG_API_ACTIVA', 'false')) !== 'false' ||
+    String(config.get('WG_DESPACHO_ACTIVO', 'false')) !== 'false'
+  )
+    throw new ServiceUnavailableException(
+      'Nave sandbox fuera del entorno de homologacion',
+    );
+  const value = (key: string) => config.get<string>(key, '');
+  return new PagoNaveSandboxV401(
+    {
+      contratoDocumentalAceptado: true,
+      authUrl: value('NAVE_SANDBOX_AUTH_URL'),
+      authOriginAutorizado: value('NAVE_SANDBOX_AUTH_ORIGIN'),
+      intencionUrl: value('NAVE_SANDBOX_PAYMENT_URL'),
+      intencionOriginAutorizado: value('NAVE_SANDBOX_PAYMENT_ORIGIN'),
+      checkoutOriginAutorizado: value('NAVE_SANDBOX_CHECKOUT_ORIGIN'),
+      callbackUrl: value('NAVE_SANDBOX_CALLBACK_URL'),
+      callbackOriginAutorizado: value('NAVE_SANDBOX_CALLBACK_ORIGIN'),
+      clientId: value('NAVE_SANDBOX_CLIENT_ID'),
+      clientSecret: value('NAVE_SANDBOX_CLIENT_SECRET'),
+      audience: value('NAVE_SANDBOX_AUDIENCE'),
+      platform: value('NAVE_SANDBOX_PLATFORM'),
+      storeId: value('NAVE_SANDBOX_STORE_ID'),
+    },
+    new TransportePreparacionNaveFetch(),
+  );
+}
+
 /** No registra entidades ni rutas en la instancia NG por defecto. */
 @Module({})
 export class CheckoutWgHttpModule {
@@ -50,16 +94,23 @@ export class CheckoutWgHttpModule {
         CheckoutWgV3Module,
         TiendaModule,
       ],
-      controllers: [CheckoutWgHttpController],
+      controllers: [CheckoutWgHttpController, CheckoutWgPagoHttpController],
       providers: [
         CheckoutWgHttpService,
+        CheckoutWgPagoHttpService,
         CheckoutWgIntentoService,
         CheckoutWgReservaService,
+        CheckoutWgPagoService,
         WgApiClient,
         {
           provide: ReservaWgPort,
           inject: [ConfigService, WgApiClient],
           useFactory: crearPuertoReservaHttp,
+        },
+        {
+          provide: PagoWgPort,
+          inject: [ConfigService],
+          useFactory: crearPuertoPagoNaveSandbox,
         },
       ],
     };

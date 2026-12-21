@@ -18,6 +18,14 @@ import type {
 const NOW = Date.parse('2026-12-12T15:00:00Z');
 const KEY = 'intento-local-0001',
   OWNER = 'identidad-confiable-de-prueba';
+const preparado = (referencia: string) => ({
+  tipo: 'PREPARADO' as const,
+  referencia,
+  transaccionId: `tx-${referencia}`,
+  checkoutUrl: `https://checkout.sandbox.invalid/${referencia}`,
+  importeCentavos: '2002',
+  moneda: 'ARS' as const,
+});
 const request = (): SolicitudIntentoCheckoutWg => ({
   medio: 'online',
   productos: [{ sku: 'SKU', cantidad: 2 }],
@@ -529,19 +537,23 @@ describe('intento persistente WG: mock transaccional, sin bases reales', () => {
     const read = await e.service.iniciarConciliacionPago(e.row.id, OWNER);
     expect(read.adquirido).toBe(true);
     expect(read.operacion).toBe(op.operacion);
-    await e.service.registrarPreparacionPago(e.row.id, OWNER, op.token!, {
-      tipo: 'PREPARADO',
-      referencia: 'vieja',
-    });
+    await e.service.registrarPreparacionPago(
+      e.row.id,
+      OWNER,
+      op.token!,
+      preparado('vieja'),
+    );
     expect((await e.service.consultar(e.row.id, OWNER)).estado).toBe(
       'PAGO_INCIERTO',
     );
     expect(
       (
-        await e.service.registrarPreparacionPago(e.row.id, OWNER, read.token!, {
-          tipo: 'PREPARADO',
-          referencia: 'mock-intencion',
-        })
+        await e.service.registrarPreparacionPago(
+          e.row.id,
+          OWNER,
+          read.token!,
+          preparado('mock-intencion'),
+        )
       ).estado,
     ).toBe('PAGO_PREPARADO');
   });
@@ -560,7 +572,7 @@ describe('intento persistente WG: mock transaccional, sin bases reales', () => {
       e.row.id,
       OWNER,
       read.token!,
-      { tipo: 'PREPARADO', referencia: 'mock-tardia' },
+      preparado('mock-tardia'),
     );
     expect(result.estado).toBe('REVISION');
     expect(result.referenciaPago).toBe('mock-tardia');
@@ -568,7 +580,7 @@ describe('intento persistente WG: mock transaccional, sin bases reales', () => {
   it('pago preparado caduca para entrega; no vuelve a iniciarse ni se asume reembolso', async () => {
     const e = await reserved(),
       op = await e.service.iniciarPreparacionPago(e.row.id, OWNER);
-    const result = { tipo: 'PREPARADO' as const, referencia: 'mock-intencion' };
+    const result = preparado('mock-intencion');
     const a = await e.service.registrarPreparacionPago(
       e.row.id,
       OWNER,
@@ -597,17 +609,21 @@ describe('intento persistente WG: mock transaccional, sin bases reales', () => {
       op = await e.service.iniciarPreparacionPago(e.row.id, OWNER);
     e.failNext();
     await expect(
-      e.service.registrarPreparacionPago(e.row.id, OWNER, op.token!, {
-        tipo: 'PREPARADO',
-        referencia: 'mock',
-      }),
+      e.service.registrarPreparacionPago(
+        e.row.id,
+        OWNER,
+        op.token!,
+        preparado('mock'),
+      ),
     ).rejects.toThrow();
     expect(
       (
-        await e.service.registrarPreparacionPago(e.row.id, OWNER, op.token!, {
-          tipo: 'PREPARADO',
-          referencia: 'mock',
-        })
+        await e.service.registrarPreparacionPago(
+          e.row.id,
+          OWNER,
+          op.token!,
+          preparado('mock'),
+        )
       ).estado,
     ).toBe('PAGO_PREPARADO');
   });

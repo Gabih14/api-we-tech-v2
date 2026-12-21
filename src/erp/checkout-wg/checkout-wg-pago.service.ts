@@ -89,13 +89,78 @@ export class CheckoutWgPagoService {
     const medio = 'solicitud' in raw ? raw.solicitud.medio : raw.medio;
     if (!intento.reservaVenceEnMs)
       throw new Error('Reserva vigente no disponible');
-    return {
+    const solicitud: PreparacionPagoWg = {
       externalId: intento.externalId,
       operacion: reclamo.operacion,
       medio: medio === 'online' ? 'NAVE' : 'TRANSFERENCIA',
       moneda: 'ARS',
       totalCentavos: intento.cotizacion.totalCentavos,
       reservaVenceEnMs: intento.reservaVenceEnMs,
+    };
+    if (solicitud.medio === 'NAVE')
+      solicitud.nave = this.datosNave(reclamo);
+    return solicitud;
+  }
+
+  private datosNave(reclamo: ReclamoPago): NonNullable<PreparacionPagoWg['nave']> {
+    const intento = reclamo.intento;
+    const cotizacion = intento.cotizacion;
+    if (cotizacion.alcance !== 'PRESUPUESTO_V3')
+      throw new ConflictException('Preparacion Nave requiere presupuesto V3');
+    const alta = cotizacion.alta;
+    if (alta.envio.costo !== '0.00' || alta.items.some((item) => item.ajuste !== 0))
+      throw new ConflictException(
+        'Nave v4.0.1 no tiene un mapeo confirmado para ajustes o envio',
+      );
+    const centavos = (value: string) => {
+      const match = /^(0|[1-9]\d{0,29})(?:\.(\d{1,2}))?$/.exec(value);
+      if (!match)
+        throw new ConflictException('Precio Nave no representable exactamente');
+      return (
+        BigInt(match[1]) * 100n +
+        BigInt((match[2] ?? '').padEnd(2, '0'))
+      ).toString();
+    };
+    const productos = alta.items.map((item) => ({
+      id: item.item,
+      nombre: item.item,
+      descripcion: item.item,
+      cantidad: item.cantidad,
+      precioUnitarioCentavos: centavos(item.precio),
+    }));
+    const suma = productos.reduce(
+      (total, item) =>
+        total + BigInt(item.precioUnitarioCentavos) * BigInt(item.cantidad),
+      0n,
+    );
+    if (suma.toString() !== intento.cotizacion.totalCentavos)
+      throw new ConflictException('Productos Nave no reproducen el total');
+    const cliente = alta.cliente;
+    const documento = cliente.cuit
+      ? { tipo: 'CUIT' as const, numero: cliente.cuit }
+      : cliente.dni
+        ? { tipo: 'DNI' as const, numero: cliente.dni }
+        : null;
+    if (!documento || !cliente.email || !cliente.razonSocial)
+      throw new ConflictException('Comprador Nave incompleto');
+    return {
+      productos,
+      comprador: {
+        usuarioId: cliente.email,
+        tipoDocumento: documento.tipo,
+        numeroDocumento: documento.numero,
+        email: cliente.email,
+        nombre: cliente.razonSocial,
+        telefono: cliente.telefono ?? 'N/A',
+        domicilio: {
+          calle1: cliente.domicilio ?? 'N/A',
+          calle2: 'N/A',
+          ciudad: cliente.localidad ?? 'N/A',
+          region: cliente.provincia ?? 'N/A',
+          pais: 'AR',
+          codigoPostal: 'N/A',
+        },
+      },
     };
   }
 

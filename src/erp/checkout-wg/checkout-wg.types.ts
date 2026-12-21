@@ -95,6 +95,11 @@ export interface PagoLocalCheckoutWg extends OperacionLocalCheckoutWg {
   /** Identidad estable para preparar/consultar sin crear otra intencion. */
   operacion?: string;
   referencia?: string;
+  /** Evidencia de preparacion v4.0.1; no acredita fondos. */
+  transaccionId?: string;
+  checkoutUrl?: string;
+  importeCentavos?: string;
+  moneda?: 'ARS';
   /** Internal verification journal; never raw callbacks, tokens or payment bodies. */
   verificacionesNave?: Record<string, ObservacionNaveCheckoutWg>;
 }
@@ -120,6 +125,13 @@ export interface ErrorLocalCheckoutWg {
 }
 /** Resultado del futuro adaptador interno: NO es una respuesta inventada de Nave. */
 export type ResultadoPreparacionPagoWg =
-  | { tipo: 'PREPARADO'; referencia: string }
+  | {
+      tipo: 'PREPARADO';
+      referencia: string;
+      transaccionId: string;
+      checkoutUrl: string;
+      importeCentavos: string;
+      moneda: 'ARS';
+    }
   | { tipo: 'INCIERTO' }
   | { tipo: 'RECHAZADO_VERIFICADO' };

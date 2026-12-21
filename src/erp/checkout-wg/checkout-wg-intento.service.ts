@@ -372,7 +372,15 @@ export class CheckoutWgIntentoService {
       ) ||
       (resultado.tipo === 'PREPARADO' &&
         (typeof resultado.referencia !== 'string' ||
-          !/^[A-Za-z0-9._:-]{1,128}$/.test(resultado.referencia)))
+          !/^[A-Za-z0-9._:-]{1,128}$/.test(resultado.referencia) ||
+          typeof resultado.transaccionId !== 'string' ||
+          !/^[A-Za-z0-9._:-]{1,128}$/.test(resultado.transaccionId) ||
+          typeof resultado.checkoutUrl !== 'string' ||
+          resultado.checkoutUrl.length > 2048 ||
+          !this.esHttps(resultado.checkoutUrl) ||
+          resultado.importeCentavos !== undefined &&
+            !/^(0|[1-9]\d{0,31})$/.test(resultado.importeCentavos) ||
+          resultado.moneda !== 'ARS'))
     )
       throw new BadRequestException('Resultado interno de pago invalido');
     return this.operar(id, ambito, (row, now) => {
@@ -382,7 +390,16 @@ export class CheckoutWgIntentoService {
       row.pago!.resultadoHash = hash(resultado);
       row.pago!.leaseHastaMs = '0';
       if (resultado.tipo === 'PREPARADO') {
+        if (resultado.importeCentavos !== row.total_centavos) {
+          row.estado = 'REVISION';
+          row.error = { codigo: 'CONTRATO_EN_REVISION' };
+          return;
+        }
         row.pago!.referencia = resultado.referencia;
+        row.pago!.transaccionId = resultado.transaccionId;
+        row.pago!.checkoutUrl = resultado.checkoutUrl;
+        row.pago!.importeCentavos = resultado.importeCentavos;
+        row.pago!.moneda = resultado.moneda;
         row.estado = this.reservaVigente(row, now)
           ? 'PAGO_PREPARADO'
           : 'REVISION';
@@ -437,6 +454,16 @@ export class CheckoutWgIntentoService {
         ...(anteriorPago?.referencia
           ? { referencia: anteriorPago.referencia }
           : {}),
+        ...(anteriorPago?.transaccionId
+          ? { transaccionId: anteriorPago.transaccionId }
+          : {}),
+        ...(anteriorPago?.checkoutUrl
+          ? { checkoutUrl: anteriorPago.checkoutUrl }
+          : {}),
+        ...(anteriorPago?.importeCentavos
+          ? { importeCentavos: anteriorPago.importeCentavos }
+          : {}),
+        ...(anteriorPago?.moneda ? { moneda: anteriorPago.moneda } : {}),
         ...(anteriorPago?.verificacionesNave
           ? { verificacionesNave: anteriorPago.verificacionesNave }
           : {}),
@@ -538,6 +565,63 @@ export class CheckoutWgIntentoService {
       reservaVenceEnMs: row.reserva?.venceEnMs ?? null,
       referenciaPago: row.pago?.referencia ?? null,
     });
+  }
+
+  /** URL sensible: solo se entrega por una ruta con TiendaGuard y no-store. */
+  async preparacionPago(id: string, ambito: string) {
+    const scope = this.ambito(ambito);
+    if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))
+      throw new NotFoundException('Intento no disponible');
+    return this.back.transaction(async (manager) => {
+      const row = await manager.findOne(CheckoutWgIntento, {
+        where: { id, ambito_hash: scope },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!row) throw new NotFoundException('Intento no disponible');
+      const now = await this.ahora(manager);
+      this.expirar(row, now);
+      row.actualizado_ms = String(now);
+      await manager.save(CheckoutWgIntento, row);
+      const pago = row.pago;
+      if (
+        row.estado !== 'PAGO_PREPARADO' ||
+        !pago?.referencia ||
+        !pago.transaccionId ||
+        !pago.checkoutUrl ||
+        !pago.importeCentavos ||
+        pago.moneda !== 'ARS'
+      )
+        return {
+          intentoId: row.id,
+          estado: row.estado,
+          preparado: false as const,
+        };
+      return {
+        intentoId: row.id,
+        estado: row.estado,
+        preparado: true as const,
+        paymentRequestId: pago.referencia,
+        transactionId: pago.transaccionId,
+        checkoutUrl: pago.checkoutUrl,
+        importeCentavos: pago.importeCentavos,
+        moneda: pago.moneda,
+        venceReservaEn: new Date(Number(row.reserva!.venceEnMs)).toISOString(),
+      };
+    });
+  }
+
+  private esHttps(value: string) {
+    try {
+      const url = new URL(value);
+      return (
+        url.protocol === 'https:' &&
+        !url.username &&
+        !url.password &&
+        !url.hash
+      );
+    } catch {
+      return false;
+    }
   }
   private ambito(value: string) {
     if (

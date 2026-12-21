@@ -5,6 +5,14 @@ const OWNER = 'cliente-wg';
 const ID = '11111111-1111-4111-8111-111111111111';
 const EXTERNAL = 'test-' + 'a'.repeat(32);
 const OPERACION = '22222222-2222-4222-8222-222222222222';
+const preparacion = {
+  tipo: 'PREPARADO' as const,
+  referencia: 'nave-intencion-1',
+  transaccionId: 'nave-transaccion-1',
+  checkoutUrl: 'https://checkout.sandbox.invalid/pago/1',
+  importeCentavos: '2799900',
+  moneda: 'ARS' as const,
+};
 
 const intento = (
   medio: 'online' | 'transfer' = 'online',
@@ -16,7 +24,19 @@ const intento = (
     externalId: EXTERNAL,
     estado,
     solicitud: { productos: [{ sku: 'SKU-1', cantidad: 1 }], medio },
-    cotizacion: { totalCentavos: '2799900' },
+    cotizacion: {
+      alcance: 'PRESUPUESTO_V3',
+      totalCentavos: '2799900',
+      alta: {
+        items: [{ item: 'SKU-1', cantidad: 1, precio: '27999.00', ajuste: 0 }],
+        envio: { costo: '0.00' },
+        cliente: {
+          dni: '12345678',
+          razonSocial: 'Cliente Prueba',
+          email: 'cliente@example.invalid',
+        },
+      },
+    },
     reservaVenceEnMs: '1797364804000',
     referenciaPago: null,
   }) as any;
@@ -35,14 +55,8 @@ function setup(port?: Partial<PagoWgPort>) {
   };
   const proveedor = {
     habilitado: true,
-    preparar: jest.fn().mockResolvedValue({
-      tipo: 'PREPARADO',
-      referencia: 'nave-intencion-1',
-    }),
-    consultar: jest.fn().mockResolvedValue({
-      tipo: 'PREPARADO',
-      referencia: 'nave-intencion-1',
-    }),
+    preparar: jest.fn().mockResolvedValue(preparacion),
+    consultar: jest.fn().mockResolvedValue(preparacion),
     ...port,
   };
   return {
@@ -98,6 +112,22 @@ describe('CheckoutWgPagoService aislado', () => {
       moneda: 'ARS',
       totalCentavos: '2799900',
       reservaVenceEnMs: '1797364804000',
+      nave: {
+        productos: [
+          {
+            id: 'SKU-1',
+            nombre: 'SKU-1',
+            descripcion: 'SKU-1',
+            cantidad: 1,
+            precioUnitarioCentavos: '2799900',
+          },
+        ],
+        comprador: expect.objectContaining({
+          usuarioId: 'cliente@example.invalid',
+          tipoDocumento: 'DNI',
+          numeroDocumento: '12345678',
+        }),
+      },
     });
     expect(e.intentos.registrarPreparacionPago).toHaveBeenCalledTimes(1);
   });
