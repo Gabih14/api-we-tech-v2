@@ -3,6 +3,7 @@ import { objetoWg } from './wg-api-error';
 import { validarExternalIdWg } from './wg-order.mapper';
 import type {
   ComprobanteVigenteD2Wg,
+  CobroD2Wg,
   ContextoPedidoD2Wg,
   DatoNoConfirmadoWg,
   DatoWg,
@@ -101,6 +102,55 @@ function noConfirmado(
     forma: Array.isArray(raw) ? 'arreglo' : typeof raw,
     ...(decimal !== undefined ? { decimalObservado: decimal } : {}),
   };
+}
+
+function listaCobros(
+  valor: unknown,
+  externalId: string,
+  incidencias: string[],
+): CobroD2Wg[] | undefined {
+  if (!Array.isArray(valor)) return undefined;
+  const campo = lector(incidencias);
+  const resultado: CobroD2Wg[] = [];
+  for (const [indice, raw] of valor.entries()) {
+    const body = objetoWg(raw);
+    if (!body) {
+      incidencias.push(`cobros.${indice}:invalido`);
+      return undefined;
+    }
+    const prefijo = `cobros.${indice}.`;
+    const cobro: CobroD2Wg = {
+      pedidoExternalId: externalId,
+      numero: campo(body, 'numero', identificador, prefijo),
+      operacion: campo(
+        body,
+        'operacion',
+        (v) => {
+          const value = texto(v);
+          return value && /^[A-Za-z0-9._:-]{1,64}$/.test(value)
+            ? value
+            : undefined;
+        },
+        prefijo,
+      ),
+      importe: campo(body, 'importe', decimalExactoD2Wg, prefijo),
+      medio: campo(
+        body,
+        'medio',
+        (v) => (v === 'NAVE' || v === 'TRANSFERENCIA' ? v : undefined),
+        prefijo,
+      ),
+    };
+    if (
+      cobro.numero.estado !== 'VALIDO' ||
+      cobro.operacion.estado !== 'VALIDO' ||
+      cobro.importe.estado !== 'VALIDO' ||
+      cobro.medio.estado !== 'VALIDO'
+    )
+      incidencias.push(`${prefijo}atribucion_incompleta`);
+    resultado.push(cobro);
+  }
+  return resultado;
 }
 
 function comparar(a: DecimalWg, b: DecimalWg): number {
@@ -207,6 +257,9 @@ export function mapearPedidoD2Wg(
         incidencias.push('cobro.numero:requerido');
       return { numero };
     }),
+    cobros: campo(body, 'cobros', (v) =>
+      listaCobros(v, contexto.externalId, incidencias),
+    ),
     notaCredito: doc('notaCredito'),
     reemplazaA: doc('reemplazaA'),
     caePendiente: campo(body, 'caePendiente', booleano),
@@ -378,7 +431,7 @@ export function clasificarRespuestaD2Wg(
       escritura ? 'CONSULTAR' : 'ESPERAR',
     );
   if (
-    [401, 403, 423].includes(status) ||
+    [401, 403].includes(status) ||
     (status === 503 && body?.ocupado !== true && body?.sinBase !== true)
   )
     return resultado(
@@ -392,6 +445,8 @@ export function clasificarRespuestaD2Wg(
       detalle?.sinPedidos === true ? 'base_sin_pedidos' : 'no_encontrado',
       'REVISION_HUMANA',
     );
+  if (status === 423 || (status === 409 && body?.bloqueo === true))
+    return resultado('REINTENTABLE', 'espera_requerida', 'ESPERAR');
   if ([409, 422].includes(status))
     return resultado('RECHAZO', 'rechazo_contractual', 'REVISION_HUMANA');
   if (

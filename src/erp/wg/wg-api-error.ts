@@ -40,7 +40,7 @@ export function clasificarErrorWg(
     case 403:
       return error('configuracion', 'acceso denegado');
     case 423:
-      return error('configuracion', 'base en sólo lectura');
+      return error('recuperable', 'escritura bloqueada durante el corte');
     case 404:
       if (detalle?.caminoViejo === true)
         return error('definitivo', 'pedido histórico de solo consulta');
@@ -50,6 +50,8 @@ export function clasificarErrorWg(
         return error('definitivo', 'base sin pedidos disponibles');
       return error('definitivo', 'recurso inexistente');
     case 409:
+      if (body?.bloqueo === true)
+        return error('recuperable', 'pedido bloqueado temporalmente');
       return detalle?.pagoGuardado === true
         ? error('pago_guardado', 'conflicto de contenido con pago guardado')
         : error('definitivo', 'conflicto de contenido');

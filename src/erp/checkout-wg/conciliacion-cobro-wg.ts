@@ -5,25 +5,29 @@ import type { PagoVerificadoCheckoutWg } from './checkout-wg-financiero.entity';
 
 /** Evaluacion interna, no un nuevo contrato remoto ni una orden de despacho. */
 export interface ObservacionConciliacionCobroWg {
-  tipo: 'PENDIENTE' | 'REVISION' | 'OBSERVADO_SIN_ATRIBUCION';
+  tipo:
+    | 'APLICADO_CONFIRMADO'
+    | 'PENDIENTE'
+    | 'REVISION'
+    | 'OBSERVADO_SIN_ATRIBUCION';
   motivo: string;
   externalId: string;
   operacionLocal: string;
   importeEsperadoCentavos: string;
-  aplicadoConfirmado: false;
+  aplicadoConfirmado: boolean;
   autorizaReenvio: false;
   pedido?: PedidoD2Wg;
   totalFacturaCoincide?: boolean;
 }
 
 /** Saldo cero, factura y cobro.numero NO demuestran aplicacion de nuestra operacion.
- * Reutiliza D2.1; no interpreta campos nuevos de operacion/moneda/reemplazos.
+ * Solo cobros[] puede atribuir operacion, numero, importe, medio y pedido.
  * Sin persistencia: no sobrescribe la ultima observacion valida con un error.
  */
 export function evaluarConciliacionCobroWg(
   local: Pick<
     PagoVerificadoCheckoutWg,
-    'externalId' | 'operacion' | 'importeCentavos'
+    'externalId' | 'operacion' | 'importeCentavos' | 'medio'
   >,
   respuesta: RespuestaD2Wg,
 ): ObservacionConciliacionCobroWg {
@@ -69,13 +73,65 @@ export function evaluarConciliacionCobroWg(
       tipo: 'REVISION',
       motivo: 'identidad_remota_no_verificable',
     };
-  if (mapeo.dato.ambito === 'HISTORICO_NG' || mapeo.tipo === 'REVISION')
+  if (mapeo.dato.ambito === 'HISTORICO_NG')
     return {
       ...base,
       tipo: 'REVISION',
       motivo: 'pedido_remoto_requiere_revision',
       pedido: mapeo.dato,
     };
+  const cobros = mapeo.dato.cobros;
+  if (cobros.estado === 'INVALIDO')
+    return {
+      ...base,
+      tipo: 'REVISION',
+      motivo: 'cobros_remotos_invalidos',
+      pedido: mapeo.dato,
+    };
+  if (cobros.estado === 'VALIDO') {
+    const candidatos = cobros.valor.filter(
+      (cobro) =>
+        cobro.operacion.estado === 'VALIDO' &&
+        cobro.operacion.valor === local.operacion,
+    );
+    if (candidatos.length > 1)
+      return {
+        ...base,
+        tipo: 'REVISION',
+        motivo: 'operacion_remota_duplicada',
+        pedido: mapeo.dato,
+      };
+    if (candidatos.length === 1) {
+      const cobro = candidatos[0];
+      const importe =
+        cobro.importe.estado === 'VALIDO'
+          ? /^(\d{1,30})(?:\.(\d{1,2}))?$/.exec(cobro.importe.valor)
+          : null;
+      const importeCentavos = importe
+        ? BigInt(importe[1] + (importe[2] ?? '').padEnd(2, '0'))
+        : null;
+      if (
+        cobro.numero.estado !== 'VALIDO' ||
+        cobro.medio.estado !== 'VALIDO' ||
+        cobro.medio.valor !== local.medio ||
+        importeCentavos === null ||
+        importeCentavos !== BigInt(local.importeCentavos)
+      )
+        return {
+          ...base,
+          tipo: 'REVISION',
+          motivo: 'operacion_remota_no_coincide',
+          pedido: mapeo.dato,
+        };
+      return {
+        ...base,
+        tipo: 'APLICADO_CONFIRMADO',
+        motivo: 'operacion_aplicada_confirmada',
+        aplicadoConfirmado: true,
+        pedido: mapeo.dato,
+      };
+    }
+  }
   const factura = mapeo.dato.factura;
   const total =
     factura.estado === 'VALIDO' && factura.valor.total.estado === 'VALIDO'
@@ -84,7 +140,10 @@ export function evaluarConciliacionCobroWg(
   return {
     ...base,
     tipo: 'OBSERVADO_SIN_ATRIBUCION',
-    motivo: 'contrato_no_atribuye_operacion_importe_y_moneda',
+    motivo:
+      mapeo.tipo === 'REVISION'
+        ? 'pedido_remoto_requiere_revision'
+        : 'operacion_no_encontrada_en_cobros',
     pedido: mapeo.dato,
     ...(total
       ? {

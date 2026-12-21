@@ -174,6 +174,7 @@ function setup() {
   const back = new BackSimulado();
   const port = {
     habilitado: true,
+    maximoEnVueloMs: 30_000,
     enviar: jest
       .fn<Promise<RespuestaD2Wg>, [string, CobroWg]>()
       .mockResolvedValue(ok()),
@@ -194,8 +195,8 @@ function setup() {
       back.rows(ErpOutbox)[0] as ErpOutbox & {
         payload: Extract<PayloadOutbox, { tipo: 'COBRO' }>;
       },
-    avanzar: () => {
-      back.now += 1_000_000;
+    avanzar: (ms = 1_000_000) => {
+      back.now += ms;
     },
   };
 }
@@ -257,7 +258,7 @@ describe('V5 + adaptador cobro WG PRUEBA: integracion exclusivamente simulada', 
       status: 200,
       cuerpo: ok().cuerpo,
       estado: 'RECIBIDO_WG',
-      outbox: 'COMPLETADA',
+      outbox: 'PENDIENTE',
     },
     {
       status: 404,
@@ -328,6 +329,29 @@ describe('V5 + adaptador cobro WG PRUEBA: integracion exclusivamente simulada', 
       }
     },
   );
+
+  it('cierra la recepcion solo cuando cobros atribuye exactamente la operacion', async () => {
+    const e = setupCobroPrueba();
+    e.client.registrarCobro.mockResolvedValue({
+      ...ok().cuerpo,
+      cobros: [
+        {
+          numero: 'COBRO-WG-1',
+          operacion: evento().operacion,
+          importe: '100.01',
+          medio: 'NAVE',
+        },
+      ],
+    });
+    await e.service.registrarVerificado(evento());
+    const result = await e.service.despachar(e.pago().id);
+    expect(result).toMatchObject({ aplicadoConfirmado: true });
+    expect(e.op()).toMatchObject({
+      estado: 'COMPLETADA',
+      ultimo_motivo: 'operacion_aplicada_confirmada',
+    });
+    expect(e.back.rows(Pedido)[0].estado).toBe('PENDIENTE');
+  });
 
   it('16 avisos y 12 despachadores conservan un unico envio y una identidad', async () => {
     const e = setupCobroPrueba();
@@ -403,6 +427,73 @@ describe('V5 + adaptador cobro WG PRUEBA: integracion exclusivamente simulada', 
     expect(e.op().payload.cuerpo?.operacion).toBe(evento().operacion);
     expect(e.pago().external_id).toBe(EXT);
     expect(e.back.rows(CheckoutWgPagoRegistro)).toHaveLength(1);
+  });
+
+  it('el lease cubre toda la llamada declarada y no permite un segundo reclamo a los 30 s', async () => {
+    const e = setup();
+    let resolver!: (value: RespuestaD2Wg) => void;
+    e.port.enviar.mockReturnValue(
+      new Promise<RespuestaD2Wg>((resolve) => {
+        resolver = resolve;
+      }),
+    );
+    await e.service.registrarVerificado(evento());
+    const primero = e.service.despachar(e.pago().id);
+    while (e.port.enviar.mock.calls.length === 0) await Promise.resolve();
+    expect(e.op().vence_lease).not.toBeNull();
+    expect(e.op().vence_lease!.getTime() - e.back.now).toBe(45_000);
+    e.avanzar(30_001);
+    await expect(e.nuevo().despachar(e.pago().id)).resolves.toEqual({
+      adquirido: false,
+    });
+    expect(e.port.enviar).toHaveBeenCalledTimes(1);
+    resolver(ok());
+    await primero;
+  });
+
+  it('respeta Retry-After y reintenta 409 bloqueo con el mismo cuerpo y operacion', async () => {
+    const e = setup();
+    e.port.enviar
+      .mockResolvedValueOnce({
+        status: 503,
+        cuerpo: { ocupado: true },
+        retryAfterMs: 120_000,
+      })
+      .mockResolvedValueOnce({ status: 409, cuerpo: { bloqueo: true } })
+      .mockResolvedValue(ok());
+    await e.service.registrarVerificado(evento());
+    const cuerpo = structuredClone(e.op().payload.cuerpo);
+    await e.service.despachar(e.pago().id);
+    e.avanzar(119_999);
+    await e.nuevo().despachar(e.pago().id);
+    expect(e.port.enviar).toHaveBeenCalledTimes(1);
+    e.avanzar(1);
+    await e.nuevo().despachar(e.pago().id);
+    expect(e.op()).toMatchObject({ estado: 'PENDIENTE', accion: 'V5_ENVIAR' });
+    e.avanzar();
+    await e.nuevo().despachar(e.pago().id);
+    expect(e.port.enviar.mock.calls).toEqual([
+      [EXT, cuerpo],
+      [EXT, cuerpo],
+      [EXT, cuerpo],
+    ]);
+  });
+
+  it('operacionYaAplicada con contenido distinto exige revision y no reenvia', async () => {
+    const e = setup();
+    e.port.enviar.mockResolvedValue({
+      status: 409,
+      cuerpo: { operacionYaAplicada: true },
+    });
+    await e.service.registrarVerificado(evento());
+    await e.service.despachar(e.pago().id);
+    expect(e.pago()).toMatchObject({
+      estado: 'REVISION',
+      ultimo_motivo: 'operacion_ya_aplicada_con_contenido_distinto',
+    });
+    e.avanzar();
+    await e.nuevo().despachar(e.pago().id);
+    expect(e.port.enviar).toHaveBeenCalledTimes(1);
   });
 
   it.each([423, 429])(
@@ -536,6 +627,30 @@ describe('V5 financiero: atomicidad e identidades (simulado)', () => {
       expect(e.port.enviar).not.toHaveBeenCalled();
     },
   );
+  it('operacion es la unica clave: cambiar medio y referencia queda en conflicto', async () => {
+    const e = setup();
+    await e.service.registrarVerificado(evento());
+    await e.service.registrarVerificado(
+      evento({
+        medio: 'TRANSFERENCIA',
+        referencia: 'test-ref-transferencia',
+        tarjeta: undefined,
+      }),
+    );
+    const pagos = e.back.rows(CheckoutWgPagoRegistro);
+    expect(pagos).toHaveLength(2);
+    expect(pagos[1]).toMatchObject({
+      conflicto_con: pagos[0].id,
+      estado: 'REVISION',
+      ultimo_motivo: 'evidencia_financiera_conflictiva',
+    });
+    expect(e.back.rows(ErpOutbox).every((op) => op.estado === 'REVISION')).toBe(
+      true,
+    );
+    await e.service.despachar(pagos[0].id);
+    await e.service.despachar(pagos[1].id);
+    expect(e.port.enviar).not.toHaveBeenCalled();
+  });
   it('conserva cobros parciales distintos sin sumar ni aprobar el pedido', async () => {
     const e = setup();
     await e.service.registrarVerificado(evento({ importeCentavos: '4000' }));
@@ -786,7 +901,10 @@ describe('V5 financiero: recuperacion y clasificacion HTTP (puerto MOCK)', () =>
       recibido_wg: true,
       estado: 'RECIBIDO_WG',
     });
-    expect(e.op().estado).toBe('COMPLETADA');
+    expect(e.op()).toMatchObject({
+      estado: 'PENDIENTE',
+      accion: 'V5_VERIFICAR',
+    });
     expect(e.back.rows(Pedido)[0].estado).toBe('PENDIENTE');
   });
   it('404 pagoGuardado consulta despues; saldo cero no atribuye el cobro ni aprueba', async () => {

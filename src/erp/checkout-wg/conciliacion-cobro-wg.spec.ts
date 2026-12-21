@@ -5,6 +5,7 @@ const local = {
   externalId: EXT,
   operacion: 'test-op-1',
   importeCentavos: '10001',
+  medio: 'NAVE' as const,
 };
 const remoto = () => ({
   pedido: { id: 7, origen: 'tienda', externalId: EXT },
@@ -37,6 +38,59 @@ describe('Conciliacion WG: observaciones, nunca atribucion inventada', () => {
       autorizaReenvio: false,
       operacionLocal: local.operacion,
     });
+  });
+  it('confirma solo el cobro atribuible por operacion, numero, importe, medio y pedido', () => {
+    expect(
+      evaluarConciliacionCobroWg(local, {
+        status: 200,
+        cuerpo: {
+          ...remoto(),
+          cobros: [
+            {
+              numero: 'COBRO-WG-1',
+              operacion: local.operacion,
+              importe: '100.01',
+              medio: 'NAVE',
+            },
+          ],
+        },
+      }),
+    ).toMatchObject({
+      tipo: 'APLICADO_CONFIRMADO',
+      aplicadoConfirmado: true,
+      autorizaReenvio: false,
+    });
+  });
+  it.each([
+    [
+      { numero: '1', operacion: 'otra', importe: '100.01', medio: 'NAVE' },
+      'OBSERVADO_SIN_ATRIBUCION',
+    ],
+    [
+      {
+        numero: '1',
+        operacion: local.operacion,
+        importe: '100.02',
+        medio: 'NAVE',
+      },
+      'REVISION',
+    ],
+    [
+      {
+        numero: '1',
+        operacion: local.operacion,
+        importe: '100.01',
+        medio: 'TRANSFERENCIA',
+      },
+      'REVISION',
+    ],
+  ])('no atribuye un cobro remoto discordante %j', (cobro, tipo) => {
+    expect(
+      evaluarConciliacionCobroWg(local, {
+        status: 200,
+        cuerpo: { ...remoto(), cobros: [cobro] },
+      }),
+    ).toMatchObject({ tipo, aplicadoConfirmado: false });
   });
   it('ignora un supuesto eco de operacion no documentado', () => {
     const result = evaluarConciliacionCobroWg(local, {
