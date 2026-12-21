@@ -206,6 +206,49 @@ export class CheckoutWgIntentoService {
   consultar(id: string, ambito: string) {
     return this.operar(id, ambito, () => undefined);
   }
+
+  /** Insertar pedido y enlazarlo al intento es una sola transaccion en back.
+   * El ALTA remoto ya fue registrado: si esto falla, el replay solo repara back.
+   */
+  materializarPedido(id: string, ambito: string) {
+    return this.operar(id, ambito, async (row, _now, manager) => {
+      if (row.pedido_id != null) return;
+      if (row.estado !== 'RESERVADO') return;
+      if (row.cotizacion.alcance !== 'PRESUPUESTO_V3') conflicto();
+      const cotizacion = row.cotizacion;
+      if (cotizacion.alcance !== 'PRESUPUESTO_V3') return;
+      const alta = cotizacion.alta;
+      // No adoptar un pedido ajeno/NG con un externalId coincidente.
+      const existentes = await manager.query<{ id: number }[]>(
+        'SELECT id FROM pedido WHERE external_id = ? LIMIT 1',
+        [row.external_id],
+      );
+      if (existentes.length)
+        throw new ConflictException('Pedido WG sin vinculo verificable');
+      const cliente = alta.cliente;
+      const resultado = await manager.query<{ insertId: number }>(
+        `INSERT INTO pedido
+         (external_id, erp_camino, consumidor_hash, cliente_cuit, cliente_nombre,
+          cliente_mail, total, total_wg_centavos, estado, metodo_pago,
+          delivery_method, cliente_direccion)
+         VALUES (?, 'WG', ?, ?, ?, ?, NULL, ?, 'PENDIENTE', ?, ?, ?)`,
+        [
+          row.external_id,
+          ambito,
+          cliente.cuit ?? cliente.dni ?? '',
+          cliente.razonSocial ?? '',
+          cliente.email ?? '',
+          row.total_centavos,
+          alta.pago.medio === 'NAVE' ? 'online' : 'transfer',
+          alta.envio.modo === 'retira' ? 'pickup' : 'shipping',
+          alta.envio.direccion,
+        ],
+      );
+      if (!Number.isSafeInteger(resultado.insertId) || resultado.insertId <= 0)
+        throw new ConflictException('Identidad local WG no verificable');
+      row.pedido_id = resultado.insertId;
+    });
+  }
   iniciarReserva(id: string, ambito: string) {
     return this.reclamar(id, ambito, 'reserva', false);
   }
@@ -394,6 +437,9 @@ export class CheckoutWgIntentoService {
         ...(anteriorPago?.referencia
           ? { referencia: anteriorPago.referencia }
           : {}),
+        ...(anteriorPago?.verificacionesNave
+          ? { verificacionesNave: anteriorPago.verificacionesNave }
+          : {}),
       };
       if (!consulta)
         row.estado = campo === 'reserva' ? 'RESERVANDO' : 'INICIANDO_PAGO';
@@ -420,7 +466,11 @@ export class CheckoutWgIntentoService {
   private async operar(
     id: string,
     ambito: string,
-    work: (row: CheckoutWgIntento, now: number) => void,
+    work: (
+      row: CheckoutWgIntento,
+      now: number,
+      manager: EntityManager,
+    ) => void | Promise<void>,
   ) {
     const scope = this.ambito(ambito);
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))
@@ -433,7 +483,7 @@ export class CheckoutWgIntentoService {
       if (!row) throw new NotFoundException('Intento no disponible');
       const now = await this.ahora(manager);
       this.expirar(row, now);
-      work(row, now);
+      await work(row, now, manager);
       row.actualizado_ms = String(now);
       await manager.save(CheckoutWgIntento, row);
       return this.vista(row);
@@ -480,6 +530,7 @@ export class CheckoutWgIntentoService {
     return structuredClone({
       id: row.id,
       externalId: row.external_id,
+      pedidoId: row.pedido_id ?? null,
       estado: row.estado,
       solicitud: row.solicitud,
       cotizacion: row.cotizacion,

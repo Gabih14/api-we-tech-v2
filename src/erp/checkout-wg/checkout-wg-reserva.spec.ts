@@ -13,6 +13,8 @@ import type {
 } from './checkout-wg.types';
 import { CheckoutWgReservaModule } from './checkout-wg-reserva.module';
 import { ReservaWgDeshabilitada, ReservaWgPort } from './reserva-wg.port';
+import { ConfigService } from '@nestjs/config';
+import { CheckoutWgHttpService } from './checkout-wg-http.service';
 
 const NOW = Date.parse('2026-12-14T15:00:00Z');
 const VENCE = '2026-12-14 12:15:00'; // Mendoza: 15 minutos despues de NOW.
@@ -130,6 +132,143 @@ function armar() {
 }
 
 describe('presupuesto V3 -> intento -> reserva WG simulada', () => {
+  const puente = (e: ReturnType<typeof armar>) =>
+    new CheckoutWgHttpService(
+      e.servicio,
+      e.intentos,
+      new ConfigService({
+        APP_ENV: 'test',
+        CHECKOUT_WG_HTTP_ACTIVO: 'true',
+        ERP_SOLO_LECTURA: 'true',
+      }),
+    );
+
+  it('el puente HTTP integra V3/V4/pedido y sus reenvios sin despachar pagos', async () => {
+    const e = armar(),
+      http = puente(e);
+    const { body } = await e.presupuestar();
+    await Promise.all(
+      Array.from({ length: 8 }, () => http.confirmar(OWNER, CLAVE, body)),
+    );
+    const vista = await http.confirmar(OWNER, CLAVE, body);
+    expect(vista).toMatchObject({
+      estado: 'RESERVADO',
+      pedidoId: 1,
+      totalCentavos: '171780',
+      puedeCobrar: false,
+      compraHabilitada: false,
+    });
+    expect(e.db.rows()).toHaveLength(1);
+    expect(e.db.pedidos()).toHaveLength(1);
+    expect(e.wg.altas).toHaveLength(1);
+    expect(e.db.pedidos()[0].external_id).toBe(vista.externalId);
+    await expect(http.vista('ajeno', vista.intentoId)).rejects.toMatchObject({
+      status: 404,
+    });
+  });
+
+  it('el puente HTTP concilia la reserva incierta con identidad estable antes de crear pedido', async () => {
+    const e = armar(),
+      http = puente(e);
+    const { body } = await e.presupuestar();
+    e.wg.alAlta = () => Promise.reject(Error('timeout'));
+    const inicial = await http.confirmar(OWNER, CLAVE, body);
+    expect(inicial).toMatchObject({
+      estado: 'RESERVA_INCIERTA',
+      pedidoId: null,
+    });
+    const final = await http.conciliar(OWNER, inicial.intentoId);
+    expect(final).toMatchObject({
+      externalId: inicial.externalId,
+      pedidoId: 1,
+    });
+    expect(e.wg.altas).toHaveLength(1);
+    expect(e.wg.consultas).toEqual([inicial.externalId]);
+  });
+  it('materializa una sola vez bajo concurrencia con el importe exacto y el mismo externalId', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const reserva = await e.servicio.confirmar(OWNER, CLAVE, body);
+    const resultados = await Promise.all(
+      Array.from({ length: 12 }, () =>
+        e.intentos.materializarPedido(reserva.intentoId, OWNER),
+      ),
+    );
+    expect(new Set(resultados.map((r) => r.pedidoId))).toEqual(new Set([1]));
+    expect(e.db.pedidos()).toEqual([
+      {
+        id: 1,
+        external_id: reserva.externalId,
+        total_wg_centavos: '171780',
+        consumidor_hash: OWNER,
+      },
+    ]);
+    expect(e.wg.altas).toHaveLength(1);
+  });
+
+  it('revierte pedido y enlace juntos y el replay recupera sin otro ALTA', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const reserva = await e.servicio.confirmar(OWNER, CLAVE, body);
+    e.db.estado.fallarGuardado = 1;
+    await expect(
+      e.intentos.materializarPedido(reserva.intentoId, OWNER),
+    ).rejects.toThrow('back caido');
+    expect(e.db.pedidos()).toHaveLength(0);
+    expect(e.db.rows()[0].pedido_id).toBeUndefined();
+    await e.servicio.confirmar(OWNER, CLAVE, body);
+    expect(
+      (await e.intentos.materializarPedido(reserva.intentoId, OWNER)).pedidoId,
+    ).toBe(1);
+    expect(e.wg.altas).toHaveLength(1);
+  });
+
+  it('no materializa reservas vencidas ni permite materializar a otro propietario', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const reserva = await e.servicio.confirmar(OWNER, CLAVE, body);
+    await expect(
+      e.intentos.materializarPedido(reserva.intentoId, 'otro'),
+    ).rejects.toMatchObject({ status: 404 });
+    jest.setSystemTime(NOW + 16 * 60_000);
+    expect(
+      (await e.intentos.materializarPedido(reserva.intentoId, OWNER)).pedidoId,
+    ).toBeNull();
+    expect(e.db.pedidos()).toHaveLength(0);
+  });
+
+  it('recupera ACK perdido despues de commit sin duplicar el pedido ni la reserva', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const reserva = await e.servicio.confirmar(OWNER, CLAVE, body);
+    e.db.estado.perderAckDespuesCommit = 1;
+    await expect(
+      e.intentos.materializarPedido(reserva.intentoId, OWNER),
+    ).rejects.toThrow('ACK de commit perdido');
+    expect(e.db.pedidos()).toHaveLength(1);
+    const replay = await e.intentos.materializarPedido(
+      reserva.intentoId,
+      OWNER,
+    );
+    expect(replay.pedidoId).toBe(1);
+    expect(e.db.pedidos()).toHaveLength(1);
+    expect(e.wg.altas).toHaveLength(1);
+  });
+
+  it('una reserva incierta no crea pedido; la consulta confirmada lo materializa sin otro ALTA', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    e.wg.alAlta = () => Promise.reject(Error('timeout'));
+    const reserva = await e.servicio.confirmar(OWNER, CLAVE, body);
+    expect(
+      (await e.intentos.materializarPedido(reserva.intentoId, OWNER)).pedidoId,
+    ).toBeNull();
+    await e.servicio.conciliar(OWNER, reserva.intentoId);
+    expect(
+      (await e.intentos.materializarPedido(reserva.intentoId, OWNER)).pedidoId,
+    ).toBe(1);
+    expect(e.wg.altas).toHaveLength(1);
+  });
   beforeEach(() => {
     jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask'] });
     jest.setSystemTime(NOW);

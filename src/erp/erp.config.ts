@@ -4,12 +4,29 @@ export function validateErpConfig(config: Record<string, unknown>) {
     'TIENDA_MANTENIMIENTO',
     'ERP_SOLO_LECTURA',
     'WG_LECTURAS_ACTIVAS',
+    'CHECKOUT_WG_HTTP_ACTIVO',
+    'CHECKOUT_WG_RESERVAS_PRUEBA_ACTIVAS',
   ]) {
     const valor = String(config[nombre] ?? 'false')
       .trim()
       .toLowerCase();
     if (!['true', 'false'].includes(valor))
       throw new Error(`${nombre} debe ser true o false`);
+  }
+  if (
+    flagHttp(config.CHECKOUT_WG_RESERVAS_PRUEBA_ACTIVAS) &&
+    !flagHttp(config.CHECKOUT_WG_HTTP_ACTIVO)
+  )
+    throw new Error(
+      'Las reservas WG de prueba exigen el recorrido HTTP de ensayo',
+    );
+  if (
+    flagHttp(config.CHECKOUT_WG_HTTP_ACTIVO) &&
+    (config.APP_ENV !== 'test' || !flagHttp(config.ERP_SOLO_LECTURA))
+  ) {
+    throw new Error(
+      'El recorrido HTTP WG exige APP_ENV=test y ERP_SOLO_LECTURA=true',
+    );
   }
   const value = String(config.WG_API_ACTIVA ?? 'false')
     .trim()
@@ -55,4 +72,11 @@ export function validateErpConfig(config: Record<string, unknown>) {
     }
   }
   return { ...config, WG_API_ACTIVA: false };
+}
+
+function flagHttp(valor: unknown): boolean {
+  return (
+    valor === true ||
+    (typeof valor === 'string' && valor.trim().toLowerCase() === 'true')
+  );
 }

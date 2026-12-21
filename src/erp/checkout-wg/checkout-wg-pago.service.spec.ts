@@ -12,6 +12,7 @@ const intento = (
 ) =>
   ({
     id: ID,
+    pedidoId: 1,
     externalId: EXTERNAL,
     estado,
     solicitud: { productos: [{ sku: 'SKU-1', cantidad: 1 }], medio },
@@ -22,6 +23,7 @@ const intento = (
 
 function setup(port?: Partial<PagoWgPort>) {
   const intentos = {
+    consultar: jest.fn().mockResolvedValue(intento()),
     iniciarPreparacionPago: jest.fn(),
     iniciarConciliacionPago: jest.fn(),
     registrarPreparacionPago: jest.fn(async (_id, _owner, _token, resultado) =>
@@ -58,6 +60,13 @@ const adquirido = (medio: 'online' | 'transfer' = 'online') => ({
 });
 
 describe('CheckoutWgPagoService aislado', () => {
+  it('no reclama ni prepara pago si falta el pedido WG local', async () => {
+    const e = setup();
+    e.intentos.consultar.mockResolvedValueOnce({ ...intento(), pedidoId: null });
+    await expect(e.service.preparar(OWNER, ID)).rejects.toMatchObject({ status: 409 });
+    expect(e.intentos.iniciarPreparacionPago).not.toHaveBeenCalled();
+    expect(e.proveedor.preparar).not.toHaveBeenCalled();
+  });
   it('responde 423 por defecto y no reclama una operacion', async () => {
     const intentos = { iniciarPreparacionPago: jest.fn() };
     const service = new CheckoutWgPagoService(

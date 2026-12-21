@@ -1,0 +1,25 @@
+{
+    "estado":  "PREPARADO_NO_EJECUTADO_MYSQL",
+    "fecha":  "2026-12-17T19:46:33.0905401Z",
+    "pruebasEstaticasNuevas":  5,
+    "pruebasEstaticasAprobadas":  5,
+    "compilacionPaquete":  "OK",
+    "archivosManifestVerificados":  318,
+    "metadataSoloEnMemoria":  true,
+    "columnasPedido":  33,
+    "conexionesSQL":  0,
+    "migracionesEjecutadas":  0,
+    "dockerEjecutado":  false,
+    "httpWG_Nave":  false,
+    "pruebas79Repetidas":  false,
+    "paquete":  "v5-financiero-d93bffeb-a3d4-4f74-acec-df79dfd767eb.tgz",
+    "paqueteSHA256":  "404713d9beafe187590469009ebeda72559a3a0a060c238e91744e382a3b8b32",
+    "manifestSHA256":  "81e1ac72be3cfb30cfd18a59b5f7b12b2bfeffc0cb342be04d23c6a0b96ef092",
+    "pendiente":  [
+                      "Autorizar entorno descartable",
+                      "Verificar identidad Docker y MySQL",
+                      "Autorizar DDL y fixtures",
+                      "Autorizar ejercicio, caidas y reinicio",
+                      "Ejecutar y revisar evidencia nativa"
+                  ]
+}

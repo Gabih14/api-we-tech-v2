@@ -15,6 +15,9 @@ import { PagoWgDeshabilitado } from './pago-wg.port';
 import type { CheckoutWgIntentoService } from './checkout-wg-intento.service';
 import type { RespuestaD2Wg } from '../wg/wg-d2-contracts';
 import type { CobroWg } from '../wg/wg-payment';
+import { CobroFinancieroWgPrueba } from './cobro-financiero-wg-prueba.adapter';
+import { WgApiError } from '../wg/wg-api-error';
+import { evaluarConciliacionCobroWg } from './conciliacion-cobro-wg';
 
 const ID = '11111111-1111-4111-8111-111111111111';
 const PREP = '22222222-2222-4222-8222-222222222222';
@@ -197,6 +200,234 @@ function setup() {
   };
 }
 
+/** Servicio V5 real + adaptador real bajo prueba; ORM y transporte simulados. */
+function setupCobroPrueba() {
+  const base = setup();
+  const client = {
+    identidad: jest.fn().mockResolvedValue({
+      nombre: 'tienda-prueba',
+      origen: 'tienda',
+      permisos: ['pedidos'],
+    }),
+    consultarPedido: jest
+      .fn<Promise<unknown>, [string]>()
+      .mockResolvedValue(ok().cuerpo),
+    registrarCobro: jest
+      .fn<Promise<unknown>, [string, CobroWg]>()
+      .mockResolvedValue(ok().cuerpo),
+  };
+  const nuevoAdaptado = () =>
+    new CheckoutWgFinancieroService(
+      base.back as unknown as DataSource,
+      new CobroFinancieroWgPrueba(client, true),
+    );
+  return { ...base, client, nuevoAdaptado, service: nuevoAdaptado() };
+}
+
+describe('V5 + adaptador cobro WG PRUEBA: integracion exclusivamente simulada', () => {
+  it.each([
+    {},
+    {
+      ...ok().cuerpo,
+      pedido: { ...ok().cuerpo.pedido, externalId: 'test-' + 'b'.repeat(32) },
+    },
+  ])(
+    '200 sin correspondencia deja incertidumbre, nunca aprueba ni repite POST',
+    async (cuerpo) => {
+      const e = setupCobroPrueba();
+      e.client.registrarCobro.mockResolvedValue(cuerpo);
+      await e.service.registrarVerificado(evento());
+      await e.service.despachar(e.pago().id);
+      expect(e.pago()).toMatchObject({
+        estado: 'INCIERTO_WG',
+        recibido_wg: false,
+      });
+      expect(e.op()).toMatchObject({
+        estado: 'PENDIENTE',
+        accion: 'V5_CONCILIAR',
+      });
+      e.avanzar();
+      await e.nuevoAdaptado().despachar(e.pago().id);
+      expect(e.client.registrarCobro).toHaveBeenCalledTimes(1);
+      expect(e.back.rows(Pedido)[0].estado).toBe('PENDIENTE');
+    },
+  );
+  it.each([
+    {
+      status: 200,
+      cuerpo: ok().cuerpo,
+      estado: 'RECIBIDO_WG',
+      outbox: 'COMPLETADA',
+    },
+    {
+      status: 404,
+      cuerpo: { detalle: { pagoGuardado: true } },
+      estado: 'GUARDADO_WG',
+      outbox: 'PENDIENTE',
+    },
+    {
+      status: 422,
+      cuerpo: { detalle: { pagoGuardado: true } },
+      estado: 'REVISION',
+      outbox: 'REVISION',
+    },
+    {
+      status: 422,
+      cuerpo: { detalle: { pagadoSinStock: true } },
+      estado: 'REVISION',
+      outbox: 'REVISION',
+    },
+    { status: 423, cuerpo: {}, estado: 'PENDIENTE_WG', outbox: 'PENDIENTE' },
+    { status: 429, cuerpo: {}, estado: 'INCIERTO_WG', outbox: 'PENDIENTE' },
+    { status: 500, cuerpo: {}, estado: 'INCIERTO_WG', outbox: 'PENDIENTE' },
+    { status: 502, cuerpo: {}, estado: 'INCIERTO_WG', outbox: 'PENDIENTE' },
+    { status: 503, cuerpo: {}, estado: 'INCIERTO_WG', outbox: 'PENDIENTE' },
+    { status: 504, cuerpo: {}, estado: 'INCIERTO_WG', outbox: 'PENDIENTE' },
+  ])(
+    'persiste y conserva correlacion para HTTP $status',
+    async ({ status, cuerpo, estado, outbox }) => {
+      const e = setupCobroPrueba();
+      if (status !== 200)
+        e.client.registrarCobro.mockRejectedValue(
+          new WgApiError('ambiguo', 'ficticio', status, cuerpo),
+        );
+      await e.service.registrarVerificado(evento());
+      const original = structuredClone(e.back.rows(Pedido));
+      const id = e.pago().id,
+        outboxId = e.op().id;
+      await e.service.despachar(id);
+      expect(e.pago()).toMatchObject({
+        estado,
+        id,
+        intento_id: ID,
+        pedido_id: 1,
+        outbox_id: outboxId,
+      });
+      expect(e.op().estado).toBe(outbox);
+      expect(e.client.registrarCobro).toHaveBeenCalledWith(EXT, {
+        medio: 'NAVE',
+        tarjeta: 'credito',
+        operacion: evento().operacion,
+        importe: '100.01',
+      });
+      expect(e.back.rows(Pedido)).toEqual(original);
+      expect(e.back.rows(ErpOutbox)).toHaveLength(1);
+      expect(e.back.rows(CheckoutWgPagoRegistro)).toHaveLength(1);
+      if ([404, 422].includes(status)) {
+        e.avanzar();
+        await e.nuevoAdaptado().despachar(id);
+        expect(e.client.registrarCobro).toHaveBeenCalledTimes(1);
+        expect(e.pago().recibido_wg).toBe(true);
+      }
+      if (status === 200) {
+        const observacion = evaluarConciliacionCobroWg(evento(), {
+          status: 200,
+          cuerpo,
+        });
+        expect(observacion.aplicadoConfirmado).toBe(false);
+      }
+    },
+  );
+
+  it('16 avisos y 12 despachadores conservan un unico envio y una identidad', async () => {
+    const e = setupCobroPrueba();
+    await Promise.all(
+      Array.from({ length: 16 }, () =>
+        e.nuevoAdaptado().registrarVerificado(evento()),
+      ),
+    );
+    await Promise.all(
+      Array.from({ length: 12 }, () =>
+        e.nuevoAdaptado().despachar(e.pago().id),
+      ),
+    );
+    expect(e.client.registrarCobro).toHaveBeenCalledTimes(1);
+    expect(e.back.rows(ErpOutbox)).toHaveLength(1);
+    expect(e.back.rows(CheckoutWgPagoRegistro)).toHaveLength(1);
+    expect(e.back.rows(Pedido)[0].estado).toBe('PENDIENTE');
+  });
+
+  it.each(['reclamo', 'finalizacion'])(
+    'COMMIT con ACK perdido en %s no repite POST',
+    async (fase) => {
+      const e = setupCobroPrueba();
+      await e.service.registrarVerificado(evento());
+      if (fase === 'reclamo') e.back.fallos = ['despues'];
+      else
+        e.client.registrarCobro.mockImplementation(() => {
+          e.back.fallos = ['despues'];
+          return Promise.resolve(ok().cuerpo);
+        });
+      await expect(e.service.despachar(e.pago().id)).resolves.toMatchObject({
+        persistido: true,
+      });
+      await e.nuevoAdaptado().despachar(e.pago().id);
+      expect(e.client.registrarCobro).toHaveBeenCalledTimes(1);
+      expect(e.pago().estado).toBe('RECIBIDO_WG');
+    },
+  );
+
+  it('timeout despues de guardar remotamente: reinicia y solo consulta; saldo cero no cierra conciliacion', async () => {
+    const e = setupCobroPrueba();
+    e.client.registrarCobro.mockRejectedValue(
+      Error('timeout simulado despues de guardar'),
+    );
+    await e.service.registrarVerificado(evento());
+    await e.service.despachar(e.pago().id);
+    expect(e.op().accion).toBe('V5_CONCILIAR');
+    e.avanzar();
+    await e.nuevoAdaptado().despachar(e.pago().id);
+    expect(e.client.registrarCobro).toHaveBeenCalledTimes(1);
+    expect(e.client.consultarPedido.mock.calls).toEqual([[EXT], [EXT]]);
+    expect(e.pago()).toMatchObject({
+      estado: 'REVISION',
+      ultimo_motivo: 'consulta_no_atribuye_la_operacion',
+    });
+    expect(e.back.rows(Pedido)[0].estado).toBe('PENDIENTE');
+  });
+
+  it('base cae despues de HTTP: lease vencido obliga a GET con misma identidad V5', async () => {
+    const e = setupCobroPrueba();
+    await e.service.registrarVerificado(evento());
+    e.client.registrarCobro.mockImplementation(() => {
+      e.back.fallos = ['antes', 'antes', 'antes'];
+      return Promise.resolve(ok().cuerpo);
+    });
+    await expect(e.service.despachar(e.pago().id)).rejects.toMatchObject({
+      status: 503,
+    });
+    expect(e.op().estado).toBe('PROCESANDO');
+    e.avanzar();
+    await e.nuevoAdaptado().despachar(e.pago().id);
+    expect(e.client.registrarCobro).toHaveBeenCalledTimes(1);
+    expect(e.op().payload.cuerpo?.operacion).toBe(evento().operacion);
+    expect(e.pago().external_id).toBe(EXT);
+    expect(e.back.rows(CheckoutWgPagoRegistro)).toHaveLength(1);
+  });
+
+  it.each([423, 429])(
+    'HTTP %s conserva cuerpo; backoff y reintento sin cambiar identidad',
+    async (status) => {
+      const e = setupCobroPrueba();
+      e.client.registrarCobro.mockRejectedValueOnce(
+        new WgApiError('recuperable', 'ficticio', status, {}),
+      );
+      await e.service.registrarVerificado(evento());
+      await e.service.despachar(e.pago().id);
+      const cuerpo = structuredClone(e.op().payload.cuerpo);
+      await e.nuevoAdaptado().despachar(e.pago().id);
+      expect(e.client.registrarCobro).toHaveBeenCalledTimes(1);
+      e.avanzar();
+      await e.nuevoAdaptado().despachar(e.pago().id);
+      expect(e.client.registrarCobro.mock.calls).toEqual([
+        [EXT, cuerpo],
+        [EXT, cuerpo],
+      ]);
+      expect(e.pago().estado).toBe('RECIBIDO_WG');
+    },
+  );
+});
+
 describe('V5 financiero: atomicidad e identidades (simulado)', () => {
   it('conecta coordinador, intento, pedido WG y outbox; no necesita proveedores habilitados', async () => {
     const e = setup();
@@ -319,6 +550,26 @@ describe('V5 financiero: atomicidad e identidades (simulado)', () => {
       e.back.rows(CheckoutWgPagoRegistro).map((r) => r.importe_centavos),
     ).toEqual(['4000', '6001']);
     expect(e.back.rows(Pedido)[0].estado).toBe('PENDIENTE');
+  });
+  it('retiene atomicamente un importe que el verificador marco para revision', async () => {
+    const e = setup();
+    await e.service.registrarVerificado(
+      evento({
+        importeCentavos: '9999',
+        revisionVerificacion: 'IMPORTE_NO_COINCIDE',
+      }),
+    );
+    expect(e.pago()).toMatchObject({
+      estado: 'REVISION',
+      ultimo_motivo: 'importe_verificado_distinto_de_cotizacion',
+      importe_centavos: '9999',
+    });
+    expect(e.op()).toMatchObject({
+      estado: 'REVISION',
+      ultimo_motivo: 'importe_verificado_distinto_de_cotizacion',
+    });
+    await e.service.despachar(e.pago().id);
+    expect(e.port.enviar).not.toHaveBeenCalled();
   });
   it('pago tardio con reserva vencida se conserva y despacha sin reservar otra vez', async () => {
     const e = setup();

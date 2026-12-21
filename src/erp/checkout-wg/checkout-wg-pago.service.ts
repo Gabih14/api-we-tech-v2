@@ -1,5 +1,6 @@
 import {
   Injectable,
+  ConflictException,
   Optional,
   ServiceUnavailableException,
 } from '@nestjs/common';
@@ -41,6 +42,9 @@ export class CheckoutWgPagoService {
 
   async preparar(ambito: string, intentoId: string) {
     this.exigirHabilitado();
+    const actual = await this.intentos.consultar(intentoId, ambito);
+    if (!Number.isSafeInteger(actual.pedidoId) || (actual.pedidoId ?? 0) <= 0)
+      throw new ConflictException('Pedido WG local no materializado');
     const reclamo = await this.intentos.iniciarPreparacionPago(
       intentoId,
       ambito,
@@ -79,6 +83,8 @@ export class CheckoutWgPagoService {
   private solicitud(reclamo: ReclamoPago): PreparacionPagoWg {
     if (!reclamo.operacion) throw new Error('Operacion de pago no persistida');
     const intento = reclamo.intento;
+    if (!Number.isSafeInteger(intento.pedidoId) || (intento.pedidoId ?? 0) <= 0)
+      throw new ConflictException('Pedido WG local no materializado');
     const raw = intento.solicitud;
     const medio = 'solicitud' in raw ? raw.solicitud.medio : raw.medio;
     if (!intento.reservaVenceEnMs)
