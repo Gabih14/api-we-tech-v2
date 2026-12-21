@@ -31,7 +31,8 @@ que la regla actual del lapiz. Un prefijo vacio no coincide con ningun SKU.
 
 La migracion `20261216_add_hellbot_pen_shadow_discount.sql` agrega la regla
 `INDIVIDUAL` para la categoria `COMPLEMENTOS PARA IMPRESION 3D` y el prefijo
-`HB-LAPIZ3D-`: 6,38% por transferencia desde una unidad, sin maximo ni descuento
+`HB-LAPIZ3D-`: originalmente 6,38% y, desde la migracion del 2026-12-21, 12% por
+transferencia desde una unidad, sin maximo ni descuento
 online. Se conserva la comparacion con cupones para elegir el mayor descuento.
 
 Primero desplegar el backend con soporte de `skuPrefixes` y despues ejecutar
@@ -46,7 +47,7 @@ El selector y el tramo equivalentes para administrar la regla por API son:
 
 ```json
 {
-  "name": "Lapices 3D Hellbot - transferencia 6,38%",
+  "name": "Lapices 3D Hellbot - transferencia 12%",
   "kind": "INDIVIDUAL",
   "enabled": true,
   "selector": {
@@ -57,7 +58,7 @@ El selector y el tramo equivalentes para administrar la regla por API son:
     "minimumQuantity": 1,
     "maximumQuantity": null,
     "onlinePercentage": null,
-    "transferPercentage": 6.38
+    "transferPercentage": 12
   }]
 }
 ```
@@ -75,3 +76,9 @@ Conserva lapices, filamentos, componentes, borradores e historial.
 La migracion exige las ocho reglas iniciales habilitadas con sus nombres y tipos;
 si la configuracion fue personalizada, aborta para revisarla antes de publicar.
 Repetirla con su version aun publicada no genera otra version.
+
+## Lapices 3D Hellbot desde 2026-12-21
+
+Ejecutar `migrations/20261221_update_hellbot_pen_discount.sql` despues de las
+migraciones anteriores. La migracion copia el conjunto publicado, cambia a 12%
+el unico tramo del lapiz y publica la copia sin modificar el historial.

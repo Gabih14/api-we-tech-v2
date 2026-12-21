@@ -74,7 +74,7 @@ describe('DiscountShadowService', () => {
   });
 
   it.each(['PEDIDO', 'WG_QUOTE'] as const)(
-    'persists a MATCH for the 6.38%% pen discount in %s',
+    'persists a MATCH for the 12%% pen discount in %s',
     async (source) => {
       const evaluations = {
         create: jest.fn((value: unknown) => value),
@@ -99,7 +99,7 @@ describe('DiscountShadowService', () => {
                   minimumQuantity: 1,
                   maximumQuantity: null,
                   onlinePercentage: null,
-                  transferPercentage: 6.38,
+                  transferPercentage: 12,
                 },
               ],
               components: [],
@@ -108,7 +108,7 @@ describe('DiscountShadowService', () => {
         } as never,
         evaluations as never,
       );
-      const subtotal = source === 'WG_QUOTE' ? 31915.06 : 31915;
+      const subtotal = source === 'WG_QUOTE' ? 29999.2 : 29999;
       await service.compare({
         source,
         paymentMethod: 'transfer',
@@ -120,7 +120,7 @@ describe('DiscountShadowService', () => {
             category: 'COMPLEMENTOS PARA IMPRESION 3D',
             quantity: 1,
             unitPrice: 34090,
-            legacyParts: [{ quantity: 1, percentage: 6.38, subtotal }],
+            legacyParts: [{ quantity: 1, percentage: 12, subtotal }],
           },
         ],
       });

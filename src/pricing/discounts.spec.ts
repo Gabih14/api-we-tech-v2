@@ -24,12 +24,12 @@ import {
 
 describe('complementos', () => {
   it.each(['BLANCO', 'NEGRO', 'AZUL', 'ROJO'])(
-    'aplica 6,38%% fijo al lapiz 3D %s sin depender de atributos ni padre',
+    'aplica 12%% fijo al lapiz 3D %s sin depender de atributos ni padre',
     (color) => {
       const item = { id: `HB-LAPIZ3D-${color}`, grupo: COMPLEMENT_CATEGORY };
       expect(hasComplementDifferentialDiscount(item)).toBe(true);
       for (const cantidad of [1, 9, 10, 50]) {
-        expect(getComplementDiscountPercentage(item, cantidad)).toBe(6.38);
+        expect(getComplementDiscountPercentage(item, cantidad)).toBe(12);
       }
       expect(
         getComplementDiscountPercentage({ ...item, grupo: 'OTROS' }, 1),
