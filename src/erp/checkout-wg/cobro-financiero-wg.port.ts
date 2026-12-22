@@ -6,6 +6,8 @@ import { pagoWgDeshabilitado } from './pago-wg.port';
 /** No implementa HTTP. Consultar no autoriza reemitir un cobro ni crear pedidos. */
 export abstract class CobroFinancieroWgPort {
   abstract readonly habilitado: boolean;
+  /** Cota total de /yo + preconsulta + cobro/consulta, incluyendo timeouts. */
+  abstract readonly maximoEnVueloMs: number;
   abstract enviar(externalId: string, cuerpo: CobroWg): Promise<RespuestaD2Wg>;
   abstract consultar(
     externalId: string,
@@ -15,6 +17,7 @@ export abstract class CobroFinancieroWgPort {
 @Injectable()
 export class CobroFinancieroWgDeshabilitado extends CobroFinancieroWgPort {
   readonly habilitado = false;
+  readonly maximoEnVueloMs = 0;
   enviar(): Promise<RespuestaD2Wg> {
     return Promise.reject(pagoWgDeshabilitado());
   }

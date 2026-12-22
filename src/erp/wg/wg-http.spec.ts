@@ -1,6 +1,6 @@
 import { ConfigService } from '@nestjs/config';
 import axios, { type AxiosInstance } from 'axios';
-import fs = require('node:fs');
+import * as fs from 'node:fs';
 import {
   createServer,
   type IncomingMessage,
@@ -186,13 +186,11 @@ describe('Contrato WG sobre HTTP simulado', () => {
 
   it('catalogo no evade un error TLS ni expone el token', async () => {
     const transporte = jest.spyOn(axios, 'create').mockReturnValue({
-      request: jest
-        .fn()
-        .mockRejectedValue({
-          isAxiosError: true,
-          code: 'CERT_HAS_EXPIRED',
-          config: { headers: { 'X-Wetech-Service-Token': token } },
-        }),
+      request: jest.fn().mockRejectedValue({
+        isAxiosError: true,
+        code: 'CERT_HAS_EXPIRED',
+        config: { headers: { 'X-Wetech-Service-Token': token } },
+      }),
     } as unknown as AxiosInstance);
     try {
       const client = new WgApiClient(
@@ -201,7 +199,12 @@ describe('Contrato WG sobre HTTP simulado', () => {
           WG_API_TOKEN: token,
         }),
       );
-      const error = await client.leerItems(1, 200, 'MINORISTA').catch((e) => e);
+      let error: unknown;
+      try {
+        await client.leerItems(1, 200, 'MINORISTA');
+      } catch (caught) {
+        error = caught;
+      }
       expect(error).toMatchObject({
         clase: 'configuracion',
         motivo: 'verificación TLS fallida',
@@ -250,11 +253,12 @@ describe('Contrato WG sobre HTTP simulado', () => {
   it.each([
     [401, {}, 'configuracion'],
     [403, {}, 'configuracion'],
-    [423, {}, 'configuracion'],
+    [423, {}, 'recuperable'],
     [404, {}, 'definitivo'],
     [404, { detalle: { sinPedidos: true } }, 'definitivo'],
     [404, { detalle: { pagoGuardado: true } }, 'pago_guardado'],
     [409, { detalle: { campo: 'items' } }, 'definitivo'],
+    [409, { bloqueo: true }, 'recuperable'],
     [422, { detalle: { noHay: true, item: 'SKU' } }, 'definitivo'],
     [
       422,
@@ -369,14 +373,12 @@ describe('Contrato WG sobre HTTP simulado', () => {
         clase: 'configuracion',
         motivo: 'verificación TLS fallida',
       });
-      expect(transporte).toHaveBeenCalledWith(
-        expect.objectContaining({
-          baseURL: 'https://wg.example.invalid/api/servicio/',
-          httpsAgent: expect.objectContaining({
-            options: expect.objectContaining({ ca, rejectUnauthorized: true }),
-          }),
-        }),
-      );
+      const config = transporte.mock.calls[0]?.[0];
+      const agent = config?.httpsAgent as
+        | { options?: { ca?: Buffer; rejectUnauthorized?: boolean } }
+        | undefined;
+      expect(config?.baseURL).toBe('https://wg.example.invalid/api/servicio/');
+      expect(agent?.options).toMatchObject({ ca, rejectUnauthorized: true });
       expect(requests).toHaveLength(0);
     } finally {
       transporte.mockRestore();

@@ -5,7 +5,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, Like, Repository } from 'typeorm';
 
 import { VtaComprobante } from './entities/vta-comprobante.entity';
 import { VtaCobro } from '../vta-cobro/entities/vta-cobro.entity';
@@ -232,6 +232,59 @@ export class CobrosService {
     }
 
     return this.tieneCobroFactura(tipo, comprobante);
+  }
+
+  /**
+   * Indica si el comprobante asociado al pedido fue eliminado en gestion:
+   * el numero ya no existe, o lo ocupa otro comprobante y ninguno conserva la
+   * referencia del pedido. Un comprobante propio editado (otro total o
+   * cliente) o anulado no cuenta como eliminado.
+   */
+  async comprobanteEliminadoDelPedido(
+    tipo: string,
+    comprobante: string,
+    pedido: Pick<
+      Pedido,
+      'external_id' | 'cliente_cuit' | 'cliente_mail' | 'total' | 'creado'
+    >,
+  ): Promise<boolean> {
+    const factura = await this.comprobanteRepo.findOne({
+      where: { tipo, comprobante },
+    });
+
+    if (factura) {
+      if (this.comprobantePerteneceAlPedido(factura, pedido)) return false;
+      if (
+        this.externalIdReferenciado(factura.observaciones_int) ===
+        pedido.external_id
+      ) {
+        return false;
+      }
+    }
+
+    const referencia = buildPedidoComprobanteReference(pedido.external_id);
+    const conReferencia = await this.comprobanteRepo.find({
+      where: { observaciones_int: Like(`${referencia}%`) },
+      take: 5,
+    });
+
+    return !conReferencia.some(
+      (otro) =>
+        this.externalIdReferenciado(otro.observaciones_int) ===
+        pedido.external_id,
+    );
+  }
+
+  private externalIdReferenciado(
+    observaciones: string | null | undefined,
+  ): string | null {
+    const referencia = observaciones?.trim();
+    if (!referencia?.startsWith(PEDIDO_COMPROBANTE_REFERENCE_PREFIX)) {
+      return null;
+    }
+    return referencia
+      .slice(PEDIDO_COMPROBANTE_REFERENCE_PREFIX.length)
+      .split(/[\s|]/, 1)[0];
   }
 
   private comprobantePerteneceAlPedido(

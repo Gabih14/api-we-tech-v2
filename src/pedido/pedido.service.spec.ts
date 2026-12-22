@@ -3003,6 +3003,82 @@ describe('PedidoService recalculo de importes', () => {
     ).not.toHaveBeenCalled();
   });
 
+  it('marca COMPROBANTE_ELIMINADO liberando solo el comprometido y sin tocar el comprobante', async () => {
+    const pedido = {
+      id: 950,
+      erp_camino: 'NG',
+      external_id: 'pedido-comprobante-borrado',
+      estado: 'REQUIERE_ATENCION',
+      metodo_pago: 'transfer',
+      comprobante_tipo: 'FX',
+      comprobante_numero: 'X 00001 00026010',
+      stock_reserva_id: 'reserva-950',
+      productos: [
+        { nombre: 'ITEM-1', cantidad: 2, deposito_reserva: 'DEPOSITO' },
+      ],
+    };
+    createRepo.findOne.mockResolvedValue(pedido);
+
+    const resultado = await service.marcarComprobanteEliminado(
+      pedido.external_id,
+    );
+
+    expect(createRepo.findOne).toHaveBeenCalledWith(
+      expect.objectContaining({ lock: { mode: 'pessimistic_write' } }),
+    );
+    expect(stockService.liberarStockLote).toHaveBeenCalledWith(
+      [{ item: 'ITEM-1', cantidad: 2, deposito: 'DEPOSITO' }],
+      'reserva-950',
+      'Comprobante FX X 00001 00026010 eliminado en el sistema de gestion',
+    );
+    expect(stockService.confirmarStockLote).not.toHaveBeenCalled();
+    expect(
+      vtaComprobanteService.eliminarComprobantePorPedido,
+    ).not.toHaveBeenCalled();
+    expect(resultado.estado).toBe('COMPROBANTE_ELIMINADO');
+    expect(resultado.motivo_cancelacion).toBe(
+      'Comprobante FX X 00001 00026010 eliminado en el sistema de gestion',
+    );
+  });
+
+  it('no vuelve a liberar un pedido ya marcado COMPROBANTE_ELIMINADO', async () => {
+    createRepo.findOne.mockResolvedValue({
+      erp_camino: 'NG',
+      external_id: 'pedido-ya-marcado',
+      estado: 'COMPROBANTE_ELIMINADO',
+      metodo_pago: 'transfer',
+      productos: [{ nombre: 'ITEM-1', cantidad: 1 }],
+    });
+
+    await service.marcarComprobanteEliminado('pedido-ya-marcado');
+
+    expect(stockService.liberarStockLote).not.toHaveBeenCalled();
+    expect(createRepo.save).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['online pendiente', 'online', 'PENDIENTE'],
+    ['transferencia aprobada', 'transfer', 'APROBADO'],
+  ])(
+    'no marca COMPROBANTE_ELIMINADO un pedido %s',
+    async (_, metodo_pago, estado) => {
+      createRepo.findOne.mockResolvedValue({
+        erp_camino: 'NG',
+        external_id: 'pedido-no-admitido',
+        estado,
+        metodo_pago,
+        productos: [{ nombre: 'ITEM-1', cantidad: 1 }],
+      });
+
+      await expect(
+        service.marcarComprobanteEliminado('pedido-no-admitido'),
+      ).rejects.toThrow('no admite marcar el comprobante como eliminado');
+
+      expect(stockService.liberarStockLote).not.toHaveBeenCalled();
+      expect(createRepo.save).not.toHaveBeenCalled();
+    },
+  );
+
   it('aprueba una transferencia liberando solo el compromiso', async () => {
     const pedido = {
       id: 900,

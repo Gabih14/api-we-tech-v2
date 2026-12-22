@@ -21,6 +21,15 @@ export interface DocumentoD2Wg {
   vencimientoCae: DatoWg<string>;
 }
 
+export interface CobroD2Wg {
+  /** El pedido queda atribuido por la identidad verificada de la consulta padre. */
+  pedidoExternalId: string;
+  numero: DatoWg<string>;
+  operacion: DatoWg<string>;
+  importe: DatoWg<DecimalWg>;
+  medio: DatoWg<'NAVE' | 'TRANSFERENCIA'>;
+}
+
 export interface PedidoD2Wg {
   externalId: string;
   id: DatoWg<string>;
@@ -45,6 +54,7 @@ export interface PedidoD2Wg {
     | 'SALDO_A_FAVOR'
     | 'INCONSISTENTE';
   cobro: DatoWg<{ numero: DatoWg<string> }>;
+  cobros: DatoWg<CobroD2Wg[]>;
   notaCredito: DatoWg<DocumentoD2Wg>;
   reemplazaA: DatoWg<DocumentoD2Wg>;
   caePendiente: DatoWg<boolean>;
@@ -89,6 +99,8 @@ export interface RespuestaD2Wg {
   /** Ausente cuando no se recibió respuesta HTTP. */
   status?: number;
   cuerpo?: unknown;
+  /** Espera indicada por WG; nunca se deriva del body ni se pierde entre capas. */
+  retryAfterMs?: number;
 }
 export type ResultadoD2Wg = {
   tipo:

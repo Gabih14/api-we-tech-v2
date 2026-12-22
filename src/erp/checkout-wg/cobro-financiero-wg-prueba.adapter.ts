@@ -11,6 +11,9 @@ import { CobroFinancieroWgPort } from './cobro-financiero-wg.port';
  * El lease, la identidad financiera y los reintentos pertenecen a V5.
  */
 export class CobroFinancieroWgPrueba extends CobroFinancieroWgPort {
+  // WgApiClient admite hasta 60 s por llamada. Enviar hace /yo + GET + POST;
+  // esta cota impide que el lease venza mientras cualquiera sigue en ejecucion.
+  readonly maximoEnVueloMs = 3 * 60_000;
   constructor(
     private readonly client: Pick<
       WgApiClient,
@@ -103,7 +106,13 @@ export class CobroFinancieroWgPrueba extends CobroFinancieroWgPort {
       return { status: 200, cuerpo: await call() };
     } catch (error) {
       return error instanceof WgApiError
-        ? { status: error.status, cuerpo: error.detalle }
+        ? {
+            status: error.status,
+            cuerpo: error.detalle,
+            ...(error.retryAfterMs !== undefined
+              ? { retryAfterMs: error.retryAfterMs }
+              : {}),
+          }
         : {}; // Resultado incierto, sin propagar mensajes ni credenciales.
     }
   }

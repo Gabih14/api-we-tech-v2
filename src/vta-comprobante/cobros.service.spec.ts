@@ -145,6 +145,95 @@ describe('CobrosService tieneCobroFacturaDelPedido', () => {
   });
 });
 
+describe('CobrosService comprobanteEliminadoDelPedido', () => {
+  const pedido = {
+    external_id: 'pedido-original',
+    cliente_cuit: '20123456789',
+    cliente_mail: 'cliente@test.com',
+    total: 1500,
+    creado: new Date('2026-12-21T12:00:00Z'),
+  };
+  const propio = {
+    cliente: pedido.cliente_cuit,
+    total: pedido.total,
+    anulado: false,
+    observaciones_int: 'PEDIDO_WEB:pedido-original',
+  };
+  const comprobanteRepo = { findOne: jest.fn(), find: jest.fn() };
+  let service: CobrosService;
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    comprobanteRepo.find.mockResolvedValue([]);
+    service = new CobrosService(
+      {} as any,
+      comprobanteRepo as any,
+      {} as any,
+      {} as any,
+      {} as any,
+    );
+  });
+
+  const eliminado = () =>
+    service.comprobanteEliminadoDelPedido('FX', 'X 00001 00026010', pedido);
+
+  it('no lo considera eliminado si el comprobante sigue siendo del pedido', async () => {
+    comprobanteRepo.findOne.mockResolvedValue(propio);
+
+    await expect(eliminado()).resolves.toBe(false);
+    expect(comprobanteRepo.find).not.toHaveBeenCalled();
+  });
+
+  it('no lo considera eliminado si el comprobante propio fue editado', async () => {
+    comprobanteRepo.findOne.mockResolvedValue({ ...propio, total: 999 });
+
+    await expect(eliminado()).resolves.toBe(false);
+    expect(comprobanteRepo.find).not.toHaveBeenCalled();
+  });
+
+  it('lo considera eliminado si el numero ya no existe', async () => {
+    comprobanteRepo.findOne.mockResolvedValue(null);
+
+    await expect(eliminado()).resolves.toBe(true);
+  });
+
+  it.each([
+    ['otro pedido', 'PEDIDO_WEB:otro-pedido | nota'],
+    ['un comprobante manual', null],
+  ])(
+    'lo considera eliminado si el numero lo reutilizo %s',
+    async (_, observaciones_int) => {
+      comprobanteRepo.findOne.mockResolvedValue({
+        cliente: '20999999999',
+        total: 10,
+        anulado: false,
+        fecha: new Date('2026-12-21T18:00:00Z'),
+        observaciones_int,
+      });
+
+      await expect(eliminado()).resolves.toBe(true);
+    },
+  );
+
+  it('no lo considera eliminado si la referencia del pedido esta en otro numero', async () => {
+    comprobanteRepo.findOne.mockResolvedValue(null);
+    comprobanteRepo.find.mockResolvedValue([
+      { observaciones_int: 'PEDIDO_WEB:pedido-original | renumerado' },
+    ]);
+
+    await expect(eliminado()).resolves.toBe(false);
+  });
+
+  it('ignora referencias de pedidos cuyo id solo empieza igual', async () => {
+    comprobanteRepo.findOne.mockResolvedValue(null);
+    comprobanteRepo.find.mockResolvedValue([
+      { observaciones_int: 'PEDIDO_WEB:pedido-original-2' },
+    ]);
+
+    await expect(eliminado()).resolves.toBe(true);
+  });
+});
+
 describe('CobrosService cobrarFactura', () => {
   it('valida las cuentas contra la tabla tsr_cuenta de la nueva estructura', async () => {
     const query = jest.fn().mockResolvedValue([]);

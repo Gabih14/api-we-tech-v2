@@ -11,7 +11,6 @@ import { Pedido } from '../../pedido/entities/pedido.entity';
 import { ErpOutbox, type PayloadOutbox } from '../outbox/erp-outbox.entity';
 import { objetoWg } from '../wg/wg-api-error';
 import type { RespuestaD2Wg } from '../wg/wg-d2-contracts';
-import { mapearPedidoD2Wg } from '../wg/wg-d2.mapper';
 import { validarExternalIdWg } from '../wg/wg-order.mapper';
 import { CheckoutWgIntento } from './checkout-wg-intento.entity';
 import {
@@ -19,11 +18,12 @@ import {
   type PagoVerificadoCheckoutWg,
 } from './checkout-wg-financiero.entity';
 import { CobroFinancieroWgPort } from './cobro-financiero-wg.port';
+import { evaluarConciliacionCobroWg } from './conciliacion-cobro-wg';
 import { pagoWgDeshabilitado } from './pago-wg.port';
 
 const hash = (...values: unknown[]) =>
   createHash('sha256').update(JSON.stringify(values)).digest('hex');
-const LEASE_MS = 30_000;
+const LEASE_SAFETY_MS = 15_000;
 const esV5 = (op: ErpOutbox) => op.accion.startsWith('V5_');
 const decimal = (centavos: string) => {
   const n = BigInt(centavos);
@@ -41,7 +41,9 @@ export class CheckoutWgFinancieroService {
   /** ACK solo despues del COMMIT. No exige reserva vigente ni proveedores activos. */
   async registrarVerificado(raw: PagoVerificadoCheckoutWg) {
     const e = this.normalizar(raw);
-    const claveOperacion = hash('V5', e.medio, e.operacion);
+    // WG define operacion como unica clave de idempotencia. El medio y el resto
+    // del cuerpo son contenido: si cambian, se conserva conflicto y no otro envio.
+    const claveOperacion = hash('V5', e.operacion);
     const claveReferencia = hash('V5', e.medio, e.referencia);
     // La identidad UNIQUE no depende del importe. Un contenido distinto conserva
     // una observacion de conflicto, nunca otro pago despachable.
@@ -123,6 +125,18 @@ export class CheckoutWgFinancieroService {
   /** Despacho explicito, sin cron. El unico puerto instalado esta deshabilitado. */
   async despachar(id: string) {
     if (!this.cobros.habilitado) throw pagoWgDeshabilitado();
+    const maximoEnVueloMs = this.cobros.maximoEnVueloMs;
+    if (
+      !Number.isSafeInteger(maximoEnVueloMs) ||
+      maximoEnVueloMs < 30_000 ||
+      maximoEnVueloMs > 180_000
+    )
+      throw new ServiceUnavailableException({
+        code: 'COBRO_WG_CONTRATO_TEMPORAL_INVALIDO',
+        message: 'La cota temporal del transporte WG no es segura',
+        retryable: false,
+      });
+    const leaseMs = maximoEnVueloMs + LEASE_SAFETY_MS;
     const token = randomUUID(); // Se conserva tambien si se pierde el ACK de COMMIT.
     const claim = await this.transaccion(async (manager) => {
       const row = await this.fila(manager, id);
@@ -155,7 +169,7 @@ export class CheckoutWgFinancieroService {
         op.accion = 'V5_CONCILIAR';
       op.estado = 'PROCESANDO';
       op.token_reclamo = token;
-      op.vence_lease = new Date(now + LEASE_MS);
+      op.vence_lease = new Date(now + leaseMs);
       op.intentos++;
       await manager.save(ErpOutbox, op);
       return { row, op, token: op.token_reclamo };
@@ -222,10 +236,20 @@ export class CheckoutWgFinancieroService {
       op.proximo_intento = new Date(
         now + Math.min(15_000 * 2 ** Math.min(op.intentos - 1, 6), 900_000),
       );
+      if (
+        Number.isSafeInteger(respuesta.retryAfterMs) &&
+        (respuesta.retryAfterMs ?? 0) >= 0
+      )
+        op.proximo_intento = new Date(
+          Math.max(op.proximo_intento.getTime(), now + respuesta.retryAfterMs!),
+        );
       op.detalle = {
         pagoGuardado: detalle?.pagoGuardado === true,
         pagadoSinStock: detalle?.pagadoSinStock === true,
         pagoNoCubre: detalle?.pagoNoCubre === true,
+        operacionYaAplicada:
+          detalle?.operacionYaAplicada === true ||
+          body?.operacionYaAplicada === true,
         checkoutV5: { token: claim.token, hash: hash(respuesta) },
       };
       row.recibido_wg ||=
@@ -259,30 +283,38 @@ export class CheckoutWgFinancieroService {
       ) {
         row.recibido_wg ||= detalle?.pagoGuardado === true;
         revision('pago_requiere_revision_en_wg');
+      } else if (
+        detalle?.operacionYaAplicada === true ||
+        body?.operacionYaAplicada === true
+      ) {
+        revision('operacion_ya_aplicada_con_contenido_distinto');
       } else if (respuesta.status === 423) {
         pendiente('wg_en_mantenimiento'); // Sin limite de intentos que pierda fondos.
+      } else if (respuesta.status === 409 && body?.bloqueo === true) {
+        pendiente('wg_bloqueo_reintentable');
       } else if (respuesta.status === 401 || respuesta.status === 403) {
         revision('credencial_o_permiso_requiere_revision');
       } else if (respuesta.status === 200) {
-        const mapped = mapearPedidoD2Wg(respuesta.cuerpo, {
-          externalId: row.external_id,
-          erpCaminoLocal: 'WG',
-        });
-        if (mapped.tipo === 'INVALIDO') {
-          op.accion = 'V5_CONCILIAR';
-          if (!row.recibido_wg) row.estado = 'INCIERTO_WG';
-          pendiente('respuesta_sin_correspondencia');
-        } else if (
-          mapped.dato.ambito === 'HISTORICO_NG' ||
-          mapped.tipo === 'REVISION'
-        ) {
-          revision('respuesta_remota_requiere_revision');
-        } else if (claim.op.accion === 'V5_ENVIAR') {
+        const observacion = evaluarConciliacionCobroWg(
+          row.evidencia,
+          respuesta,
+        );
+        if (observacion.tipo === 'APLICADO_CONFIRMADO') {
           row.recibido_wg = true;
           row.estado = 'RECIBIDO_WG';
           op.estado = 'COMPLETADA';
-          op.ultimo_motivo = row.ultimo_motivo =
-            'recibido_sin_atribucion_de_aplicacion';
+          op.ultimo_motivo = row.ultimo_motivo = observacion.motivo;
+        } else if (observacion.motivo === 'identidad_remota_no_verificable') {
+          op.accion = 'V5_CONCILIAR';
+          if (!row.recibido_wg) row.estado = 'INCIERTO_WG';
+          pendiente('respuesta_sin_correspondencia');
+        } else if (observacion.tipo === 'REVISION') {
+          revision(observacion.motivo);
+        } else if (claim.op.accion === 'V5_ENVIAR') {
+          row.recibido_wg = true;
+          row.estado = 'RECIBIDO_WG';
+          op.accion = 'V5_VERIFICAR';
+          pendiente('recibido_sin_atribucion_de_aplicacion');
         } else if (row.recibido_wg) {
           row.estado = 'GUARDADO_WG';
           op.accion = 'V5_VERIFICAR';
@@ -475,9 +507,10 @@ export class CheckoutWgFinancieroService {
       !/^[1-9]\d{0,31}$/.test(raw.importeCentavos) ||
       typeof raw.moneda !== 'string' ||
       !/^[A-Z]{3,16}$/.test(raw.moneda) ||
-      ![raw.operacion, raw.referencia].every(
-        (s) => typeof s === 'string' && /^[A-Za-z0-9._:-]{1,256}$/.test(s),
-      ) ||
+      typeof raw.operacion !== 'string' ||
+      !/^[A-Za-z0-9._:-]{1,64}$/.test(raw.operacion) ||
+      typeof raw.referencia !== 'string' ||
+      !/^[A-Za-z0-9._:-]{1,256}$/.test(raw.referencia) ||
       (raw.tarjeta !== undefined &&
         !['debito', 'credito'].includes(raw.tarjeta)) ||
       (raw.revisionVerificacion !== undefined &&
@@ -564,7 +597,7 @@ export class CheckoutWgFinancieroService {
       pedidoId: row.pedido_id,
       outboxId: row.outbox_id,
       recibidoPorWg: row.recibido_wg,
-      aplicadoConfirmado: false as const,
+      aplicadoConfirmado: row.ultimo_motivo === 'operacion_aplicada_confirmada',
       ultimoHttp: row.ultimo_http,
       motivo: row.ultimo_motivo,
     };

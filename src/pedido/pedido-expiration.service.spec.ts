@@ -48,10 +48,12 @@ describe('PedidoExpirationService', () => {
     const cobrosService = {
       tieneCobroFacturaDelPedido: jest.fn().mockResolvedValue(false),
       tieneCobroFactura: jest.fn().mockResolvedValue(false),
+      comprobanteEliminadoDelPedido: jest.fn().mockResolvedValue(false),
     };
     const pedidoService = {
       aprobarTransferencia: jest.fn(),
       cancelarPedidoPendiente: jest.fn().mockResolvedValue(undefined),
+      marcarComprobanteEliminado: jest.fn().mockResolvedValue(undefined),
     };
     const stockService = {
       reconciliarReservasHuerfanas: jest.fn().mockResolvedValue({
@@ -152,6 +154,78 @@ describe('PedidoExpirationService', () => {
     expect(pedido.estado).toBe('REQUIERE_ATENCION');
     expect(pedidoRepo.save).toHaveBeenCalledWith(pedido);
     expect(pedidoService.aprobarTransferencia).not.toHaveBeenCalled();
+  });
+
+  it('marca COMPROBANTE_ELIMINADO en vez de pedir atencion cuando gestion borro el comprobante', async () => {
+    delete process.env.PEDIDO_TRANSFER_APPROVAL_ENABLED;
+    const pedido = {
+      erp_camino: 'NG',
+      external_id: 'pedido-sin-comprobante',
+      estado: 'REQUIERE_ATENCION',
+      comprobante_tipo: 'FX',
+      comprobante_numero: 'X 00001 00026010',
+    };
+    const { service, pedidoRepo, cobrosService, pedidoService } = createService(
+      [pedido],
+    );
+    cobrosService.comprobanteEliminadoDelPedido.mockResolvedValueOnce(true);
+    cobrosService.tieneCobroFactura.mockResolvedValueOnce(true);
+
+    await service.scheduledTransferApproval();
+
+    expect(cobrosService.comprobanteEliminadoDelPedido).toHaveBeenCalledWith(
+      'FX',
+      'X 00001 00026010',
+      pedido,
+    );
+    expect(pedidoService.marcarComprobanteEliminado).toHaveBeenCalledWith(
+      'pedido-sin-comprobante',
+    );
+    expect(cobrosService.tieneCobroFactura).not.toHaveBeenCalled();
+    expect(pedidoRepo.save).not.toHaveBeenCalled();
+    expect(pedidoService.aprobarTransferencia).not.toHaveBeenCalled();
+  });
+
+  it('no busca comprobantes eliminados cuando la transferencia se aprueba', async () => {
+    delete process.env.PEDIDO_TRANSFER_APPROVAL_ENABLED;
+    const pedido = {
+      erp_camino: 'NG',
+      external_id: 'pedido-cobrado',
+      comprobante_tipo: 'FX',
+      comprobante_numero: 'X 00001 00000005',
+    };
+    const { service, cobrosService, pedidoService } = createService([pedido]);
+    cobrosService.tieneCobroFacturaDelPedido.mockResolvedValueOnce(true);
+
+    await service.scheduledTransferApproval();
+
+    expect(cobrosService.comprobanteEliminadoDelPedido).not.toHaveBeenCalled();
+    expect(pedidoService.aprobarTransferencia).toHaveBeenCalledWith(
+      'pedido-cobrado',
+    );
+  });
+
+  it('marca COMPROBANTE_ELIMINADO en vez de cancelar una transferencia vencida', async () => {
+    const pedido = {
+      erp_camino: 'NG',
+      external_id: 'pedido-transfer-sin-comprobante',
+      estado: 'PENDIENTE',
+      metodo_pago: 'transfer',
+      comprobante_tipo: 'FX',
+      comprobante_numero: 'X 00001 00000006',
+      creado: new Date(Date.now() - 14 * 24 * 60 * 60_000),
+    };
+    const { service, pedidoRepo, cobrosService, pedidoService } =
+      createService();
+    pedidoRepo.find.mockResolvedValueOnce([]).mockResolvedValueOnce([pedido]);
+    cobrosService.comprobanteEliminadoDelPedido.mockResolvedValueOnce(true);
+
+    await expect(service.run(30)).resolves.toMatchObject({ expirados: 0 });
+
+    expect(pedidoService.marcarComprobanteEliminado).toHaveBeenCalledWith(
+      pedido.external_id,
+    );
+    expect(pedidoService.cancelarPedidoPendiente).not.toHaveBeenCalled();
   });
 
   it('cancela un pedido online expirado usando el flujo completo', async () => {

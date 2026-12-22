@@ -171,6 +171,12 @@ export class NgErpAdapter extends NgErpOperations {
     return this.cobros.tieneCobroFacturaDelPedido(...args);
   }
 
+  comprobanteEliminadoDelPedido(
+    ...args: Parameters<CobrosService['comprobanteEliminadoDelPedido']>
+  ): ReturnType<CobrosService['comprobanteEliminadoDelPedido']> {
+    return this.cobros.comprobanteEliminadoDelPedido(...args);
+  }
+
   resolverContactoCheckout(
     ...args: Parameters<VtaClienteService['resolverContactoCheckout']>
   ): ReturnType<VtaClienteService['resolverContactoCheckout']> {
