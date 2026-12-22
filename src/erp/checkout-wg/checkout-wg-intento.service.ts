@@ -1,9 +1,4 @@
-import {
-  BadRequestException,
-  ConflictException,
-  Injectable,
-  NotFoundException,
-} from '@nestjs/common';
+import { Inject, Injectable, Optional } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { createHash, randomUUID } from 'node:crypto';
 import { DataSource, EntityManager } from 'typeorm';
@@ -12,6 +7,13 @@ import type { RespuestaD2Wg } from '../wg/wg-d2-contracts';
 import { objetoWg } from '../wg/wg-api-error';
 import type { CotizacionWgV3 } from '../checkout-wg-v3/checkout-wg-v3.types';
 import { CheckoutWgIntento } from './checkout-wg-intento.entity';
+import { errorCheckoutWg } from './checkout-wg.errores';
+import {
+  exigirCupoLibre,
+  LIMITE_RESERVA_LAB,
+  type LimiteReservaLab,
+  ocuparCupo,
+} from './reserva-lab.limite';
 import {
   cotizarCheckoutWg,
   instanteReservaWg,
@@ -43,14 +45,34 @@ const hash = (value: unknown) =>
     .update(JSON.stringify(stable(value)))
     .digest('hex');
 const conflicto = (): never => {
-  throw new ConflictException('Transicion de checkout WG no permitida');
+  throw errorCheckoutWg('TRANSICION_NO_PERMITIDA');
 };
 const LEASE_MS = 30000;
 
 /** Preparacion interna aislada. NO HTTP, NO Pedido/NG/outbox, NO providers en AppModule. */
 @Injectable()
 export class CheckoutWgIntentoService {
-  constructor(@InjectDataSource('back') private readonly back: DataSource) {}
+  constructor(
+    @InjectDataSource('back') private readonly back: DataSource,
+    /** Solo laboratorio; ausente = sin limite (por defecto). */
+    @Optional()
+    @Inject(LIMITE_RESERVA_LAB)
+    private readonly limiteLab?: LimiteReservaLab | null,
+  ) {}
+
+  /**
+   * Control previo, solo lectura: si el cupo de laboratorio ya es de otro
+   * intento, corta antes de contactar a WG. El control autoritativo esta en
+   * el reclamo del ALTA.
+   */
+  async exigirCupoReservaLab(id: string, ambito: string) {
+    const limite = this.limiteLab;
+    if (!limite) return;
+    const intento = await this.consultar(id, ambito);
+    await this.back.transaction((manager) =>
+      exigirCupoLibre(manager, limite, intento.id),
+    );
+  }
 
   async crear(
     ambito: string,
@@ -80,13 +102,48 @@ export class CheckoutWgIntentoService {
     presupuesto: CotizacionWgV3,
     externalIdPreparado?: string,
   ) {
+    const externalId = this.externalIdDe(solicitud, externalIdPreparado);
+    return this.guardar(ambito, clave, solicitud, externalId, (now) =>
+      congelarPresupuestoWg(solicitud, presupuesto, externalId, now),
+    );
+  }
+
+  /**
+   * Corre ANTES de revalidar la cotizacion V3 (en memoria: vence y no sobrevive
+   * a un reinicio). Un presupuesto ya usado por este titular responde
+   * COTIZACION_YA_UTILIZADA con su intentoId aunque la cotizacion haya vencido.
+   * Si lo uso otro titular no responde nada: V3 contesta 404 sin revelar el uso.
+   */
+  async exigirPresupuestoLibre(
+    ambito: string,
+    solicitud: SolicitudIntentoPresupuestoWg,
+    externalIdPreparado?: string,
+  ) {
+    const scope = this.ambito(ambito);
+    const externalId = this.externalIdDe(solicitud, externalIdPreparado);
+    const usado = await this.back.transaction((manager) =>
+      manager.findOneBy(CheckoutWgIntento, { external_id: externalId }),
+    );
+    if (usado?.ambito_hash === scope) this.presupuestoUsado(usado, scope);
+  }
+
+  private externalIdDe(
+    solicitud: SolicitudIntentoPresupuestoWg,
+    externalIdPreparado?: string,
+  ) {
     const externalId =
       externalIdPreparado ??
       'test-' + solicitud.cotizacionId.replaceAll('-', '');
     if (!/^test-[a-f0-9]{32}$/.test(externalId))
-      throw new ConflictException('externalId preparado invalido');
-    return this.guardar(ambito, clave, solicitud, externalId, (now) =>
-      congelarPresupuestoWg(solicitud, presupuesto, externalId, now),
+      throw errorCheckoutWg('EXTERNAL_ID_PREPARADO_INVALIDO');
+    return externalId;
+  }
+
+  /** intentoId solo para el mismo titular: nunca revela intentos ajenos. */
+  private presupuestoUsado(usado: CheckoutWgIntento, scope: string): never {
+    throw errorCheckoutWg(
+      'COTIZACION_YA_UTILIZADA',
+      usado.ambito_hash === scope ? { intentoId: usado.id } : undefined,
     );
   }
 
@@ -112,7 +169,7 @@ export class CheckoutWgIntentoService {
   ) {
     const scope = this.ambito(ambito);
     if (typeof clave !== 'string' || !/^[A-Za-z0-9._:-]{16,128}$/.test(clave))
-      throw new BadRequestException('Clave de intento invalida');
+      throw errorCheckoutWg('CLAVE_INTENTO_INVALIDA');
     const fingerprint = hash(solicitud);
     return {
       scope,
@@ -120,9 +177,7 @@ export class CheckoutWgIntentoService {
       key: hash(['checkout-wg-v1', scope, clave]),
       replay: (row: CheckoutWgIntento) => {
         if (row.ambito_hash !== scope || row.solicitud_hash !== fingerprint)
-          throw new ConflictException(
-            'La clave del intento ya tiene otro contenido',
-          );
+          throw errorCheckoutWg('CLAVE_INTENTO_REUTILIZADA');
       },
     };
   }
@@ -158,13 +213,7 @@ export class CheckoutWgIntentoService {
             const usado = await manager.findOneBy(CheckoutWgIntento, {
               external_id: externalId,
             });
-            if (usado)
-              throw new ConflictException({
-                code: 'COTIZACION_YA_UTILIZADA',
-                message: 'El presupuesto ya tiene un intento de compra',
-                retryable: false,
-                ...(usado.ambito_hash === scope ? { intentoId: usado.id } : {}),
-              });
+            if (usado) this.presupuestoUsado(usado, scope);
             const cotizacion = cotizar(now);
             row = manager.create(CheckoutWgIntento, {
               id: randomUUID(),
@@ -224,7 +273,9 @@ export class CheckoutWgIntentoService {
         [row.external_id],
       );
       if (existentes.length)
-        throw new ConflictException('Pedido WG sin vinculo verificable');
+        throw errorCheckoutWg('PEDIDO_LOCAL_SIN_VINCULO', {
+          intentoId: row.id,
+        });
       const cliente = alta.cliente;
       const resultado = await manager.query<{ insertId: number }>(
         `INSERT INTO pedido
@@ -245,7 +296,9 @@ export class CheckoutWgIntentoService {
         ],
       );
       if (!Number.isSafeInteger(resultado.insertId) || resultado.insertId <= 0)
-        throw new ConflictException('Identidad local WG no verificable');
+        throw errorCheckoutWg('PEDIDO_LOCAL_NO_VERIFICABLE', {
+          intentoId: row.id,
+        });
       row.pedido_id = resultado.insertId;
     });
   }
@@ -374,7 +427,7 @@ export class CheckoutWgIntentoService {
         (typeof resultado.referencia !== 'string' ||
           !/^[A-Za-z0-9._:-]{1,128}$/.test(resultado.referencia)))
     )
-      throw new BadRequestException('Resultado interno de pago invalido');
+      throw errorCheckoutWg('RESULTADO_PAGO_INVALIDO');
     return this.operar(id, ambito, (row, now) => {
       if (!this.aceptar(row.pago, token, resultado)) return;
       if (!['INICIANDO_PAGO', 'PAGO_INCIERTO'].includes(row.estado))
@@ -409,7 +462,7 @@ export class CheckoutWgIntentoService {
   ) {
     let token: string | undefined;
     let operacion: string | undefined;
-    const intento = await this.operar(id, ambito, (row, now) => {
+    const intento = await this.operar(id, ambito, async (row, now, manager) => {
       const esperado: EstadoIntentoCheckoutWg =
         campo === 'reserva'
           ? consulta
@@ -422,6 +475,10 @@ export class CheckoutWgIntentoService {
       if (row[campo] && Number(row[campo]!.leaseHastaMs) > now) return;
       if (campo === 'pago' && !consulta && !this.reservaVigente(row, now))
         return;
+      // Un ALTA nuevo consume el cupo de laboratorio en esta misma transaccion.
+      // Si no se puede ocupar, se lanza y el intento sigue COTIZADO.
+      if (campo === 'reserva' && !consulta && this.limiteLab)
+        await ocuparCupo(manager, this.limiteLab, row, now);
       token = randomUUID();
       const anteriorPago = campo === 'pago' ? row.pago : null;
       operacion =
@@ -474,13 +531,13 @@ export class CheckoutWgIntentoService {
   ) {
     const scope = this.ambito(ambito);
     if (typeof id !== 'string' || !/^[a-f0-9-]{36}$/.test(id))
-      throw new NotFoundException('Intento no disponible');
+      throw errorCheckoutWg('INTENTO_NO_DISPONIBLE');
     return this.back.transaction(async (manager) => {
       const row = await manager.findOne(CheckoutWgIntento, {
         where: { id, ambito_hash: scope },
         lock: { mode: 'pessimistic_write' },
       });
-      if (!row) throw new NotFoundException('Intento no disponible');
+      if (!row) throw errorCheckoutWg('INTENTO_NO_DISPONIBLE');
       const now = await this.ahora(manager);
       this.expirar(row, now);
       await work(row, now, manager);
@@ -546,7 +603,7 @@ export class CheckoutWgIntentoService {
       value !== value.trim() ||
       value.length > 256
     )
-      throw new BadRequestException('Ambito autenticado requerido');
+      throw errorCheckoutWg('AMBITO_REQUERIDO');
     return hash(['titular-checkout-wg', value]);
   }
   private async ahora(manager: EntityManager): Promise<number> {
@@ -557,7 +614,7 @@ export class CheckoutWgIntentoService {
       !/^\d{1,16}$/.test(String(row?.ahora)) ||
       !Number.isSafeInteger(Number(row.ahora))
     )
-      throw new ConflictException('Reloj de back no verificable');
+      throw errorCheckoutWg('RELOJ_BACK_NO_VERIFICABLE');
     return Number(row.ahora);
   }
 }

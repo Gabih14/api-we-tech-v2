@@ -1,3 +1,13 @@
+import {
+  leerLimiteReservaLab,
+  VARIABLE_LIMITE_RESERVA_LAB,
+} from './checkout-wg/reserva-lab.limite';
+import { exigirDestinoWgLab } from './checkout-wg/destino-wg-lab';
+import {
+  esLaboratorioWg,
+  origenesLaboratorio,
+} from '../common/origenes-permitidos';
+
 // E1-2B adds WG as an internal adapter. Checkout routing stays on NG.
 export function validateErpConfig(config: Record<string, unknown>) {
   for (const nombre of [
@@ -28,6 +38,22 @@ export function validateErpConfig(config: Record<string, unknown>) {
       'El recorrido HTTP WG exige APP_ENV=test y ERP_SOLO_LECTURA=true',
     );
   }
+  // Limite de reserva unica (solo laboratorio): formato y entorno de ensayo.
+  const limiteLab = leerLimiteReservaLab(config[VARIABLE_LIMITE_RESERVA_LAB]);
+  if (
+    limiteLab &&
+    (config.APP_ENV !== 'test' || !flagHttp(config.CHECKOUT_WG_HTTP_ACTIVO))
+  )
+    throw new Error(
+      'El limite de reserva unica exige APP_ENV=test y CHECKOUT_WG_HTTP_ACTIVO=true',
+    );
+  // Laboratorio WG: CORS y tienda solo con origenes de loopback (lanza si no).
+  const leer = (k: string) =>
+    typeof config[k] === 'string' ? config[k] : undefined;
+  if (esLaboratorioWg(leer)) origenesLaboratorio(leer);
+  // Reservas reales de prueba: destino WG fijo y CA con huella confirmada.
+  if (flagHttp(config.CHECKOUT_WG_RESERVAS_PRUEBA_ACTIVAS))
+    exigirDestinoWgLab(config);
   const value = String(config.WG_API_ACTIVA ?? 'false')
     .trim()
     .toLowerCase();

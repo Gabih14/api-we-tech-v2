@@ -15,6 +15,11 @@ import { CheckoutWgHttpService } from './checkout-wg-http.service';
 import { TiendaModule } from '../../tienda/tienda.module';
 import { WgApiClient } from '../wg/wg-api.client';
 import { ReservaWgHttp } from './reserva-wg-http.adapter';
+import {
+  leerLimiteReservaLab,
+  LIMITE_RESERVA_LAB,
+  VARIABLE_LIMITE_RESERVA_LAB,
+} from './reserva-lab.limite';
 
 /** Doble cierre: publicar rutas de ensayo no autoriza por si solo un ALTA. */
 export function crearPuertoReservaHttp(
@@ -30,6 +35,11 @@ export function crearPuertoReservaHttp(
   )
     throw new ServiceUnavailableException(
       'Reservas HTTP WG fuera del entorno de ensayo',
+    );
+  // Laboratorio: sin limite de reserva unica no hay ALTA real por HTTP.
+  if (!leerLimiteReservaLab(config.get(VARIABLE_LIMITE_RESERVA_LAB)))
+    throw new ServiceUnavailableException(
+      'Reservas HTTP WG exigen el limite de reserva unica de laboratorio',
     );
   return new ReservaWgHttp(client, true);
 }
@@ -56,6 +66,12 @@ export class CheckoutWgHttpModule {
         CheckoutWgIntentoService,
         CheckoutWgReservaService,
         WgApiClient,
+        {
+          provide: LIMITE_RESERVA_LAB,
+          inject: [ConfigService],
+          useFactory: (config: ConfigService) =>
+            leerLimiteReservaLab(config.get(VARIABLE_LIMITE_RESERVA_LAB)),
+        },
         {
           provide: ReservaWgPort,
           inject: [ConfigService, WgApiClient],

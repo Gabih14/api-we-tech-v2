@@ -18,9 +18,10 @@ const alta = (letra = 'a'): AltaPedidoWg => ({
 });
 const cliente = () => ({
   identidad: jest.fn().mockResolvedValue({
-    nombre: 'tienda-prueba',
+    nombre: 'tienda-prueba-2',
     origen: 'tienda',
-    permisos: ['pedidos'],
+    empresa: 'principal',
+    permisos: ['catalogo', 'pedidos'],
   }),
   consultarPedido: jest
     .fn()
@@ -46,8 +47,48 @@ describe('adaptador de reserva reutilizable, sin trafico real', () => {
   });
   it.each([
     { nombre: 'tienda', origen: 'tienda', permisos: ['pedidos'] },
-    { nombre: 'tienda-prueba', origen: 'otro', permisos: ['pedidos'] },
-    { nombre: 'tienda-prueba', origen: 'tienda', permisos: [] },
+    // Identidad anterior: ya no autorizada aunque tenga todo lo demas.
+    {
+      nombre: 'tienda-prueba',
+      origen: 'tienda',
+      empresa: 'principal',
+      permisos: ['catalogo', 'pedidos'],
+    },
+    {
+      nombre: 'tienda-prueba-2',
+      origen: 'otro',
+      empresa: 'principal',
+      permisos: ['catalogo', 'pedidos'],
+    },
+    {
+      nombre: 'tienda-prueba-2',
+      origen: 'tienda',
+      empresa: 'otra',
+      permisos: ['catalogo', 'pedidos'],
+    },
+    {
+      nombre: 'tienda-prueba-2',
+      origen: 'tienda',
+      permisos: ['catalogo', 'pedidos'],
+    },
+    {
+      nombre: 'tienda-prueba-2',
+      origen: 'tienda',
+      empresa: 'principal',
+      permisos: ['pedidos'],
+    },
+    {
+      nombre: 'tienda-prueba-2',
+      origen: 'tienda',
+      empresa: 'principal',
+      permisos: ['catalogo', 'pedidos', 'admin'],
+    },
+    {
+      nombre: 'tienda-prueba-2',
+      origen: 'tienda',
+      empresa: 'principal',
+      permisos: ['pedidos', 'pedidos'],
+    },
     null,
   ])('bloquea identidad o permisos no autorizados: %j', async (yo) => {
     const c = cliente();

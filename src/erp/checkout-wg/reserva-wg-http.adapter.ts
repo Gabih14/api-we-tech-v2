@@ -1,9 +1,10 @@
-import { ForbiddenException } from '@nestjs/common';
 import type { WgApiClient } from '../wg/wg-api.client';
 import { objetoWg, WgApiError } from '../wg/wg-api-error';
 import type { AltaPedidoWg } from '../wg/wg-contracts';
 import type { RespuestaD2Wg } from '../wg/wg-d2-contracts';
 import { ReservaWgPort } from './reserva-wg.port';
+import { errorCheckoutWg } from './checkout-wg.errores';
+import { esIdentidadWgPrueba } from './identidad-wg-prueba';
 
 /** Registro con doble flag de ensayo; ambos desactivados por defecto.
  * La exclusividad del ALTA pertenece al lease persistente V4, no a la memoria.
@@ -26,15 +27,14 @@ export class ReservaWgHttp extends ReservaWgPort {
       alta.origen !== 'tienda' ||
       alta.reservar !== true
     )
-      throw new ForbiddenException('Reserva WG no autorizada');
-    const yo = objetoWg(await this.client.identidad());
-    if (
-      yo?.nombre !== 'tienda-prueba' ||
-      yo.origen !== 'tienda' ||
-      !Array.isArray(yo.permisos) ||
-      !yo.permisos.includes('pedidos')
-    )
-      throw new ForbiddenException('Identidad WG PRUEBA no verificada');
+      throw errorCheckoutWg('WG_RESERVA_NO_AUTORIZADA');
+    await this.exigirIdentidadPrueba();
+  }
+
+  /** /yo debe ser exactamente la identidad autorizada (tienda-prueba-2). */
+  private async exigirIdentidadPrueba() {
+    if (!esIdentidadWgPrueba(await this.client.identidad()))
+      throw errorCheckoutWg('WG_IDENTIDAD_NO_VERIFICADA');
   }
 
   async reservar(alta: AltaPedidoWg): Promise<RespuestaD2Wg> {
@@ -56,16 +56,9 @@ export class ReservaWgHttp extends ReservaWgPort {
 
   async consultar(externalId: string) {
     if (!this.habilitado || !/^test-[a-f0-9]{32}$/.test(externalId))
-      throw new ForbiddenException('Consulta WG no autorizada');
+      throw errorCheckoutWg('WG_CONSULTA_NO_AUTORIZADA');
     // Verifica identidad tambien en recuperaciones despues de reiniciar.
-    const yo = objetoWg(await this.client.identidad());
-    if (
-      yo?.nombre !== 'tienda-prueba' ||
-      yo.origen !== 'tienda' ||
-      !Array.isArray(yo.permisos) ||
-      !yo.permisos.includes('pedidos')
-    )
-      throw new ForbiddenException('Identidad WG PRUEBA no verificada');
+    await this.exigirIdentidadPrueba();
     return this.respuesta(() => this.client.consultarPedido(externalId));
   }
 

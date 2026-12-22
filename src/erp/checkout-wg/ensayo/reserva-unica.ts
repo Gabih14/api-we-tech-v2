@@ -17,6 +17,7 @@ import {
 import type { SolicitudIntentoPresupuestoWg } from '../checkout-wg.types';
 import { ReservaWgPruebaHttp } from '../reserva-wg-prueba.adapter';
 import { fuenteEnMemoria } from './fuente-memoria';
+import { esIdentidadWgPrueba } from '../identidad-wg-prueba';
 
 /**
  * Una unica reserva controlada en WG PRUEBA. `preparar` solo hace GET; `ejecutar`
@@ -93,13 +94,9 @@ function servicios(client: ClienteReservaUnica, huella: string | null) {
 }
 
 async function exigirPrueba(client: ClienteReservaUnica) {
-  const yo = (await client.identidad()) as Record<string, unknown> | null;
   assert(
-    yo?.nombre === 'tienda-prueba' &&
-      yo.origen === 'tienda' &&
-      Array.isArray(yo.permisos) &&
-      yo.permisos.includes('pedidos'),
-    'La identidad WG no es tienda-prueba con permiso de pedidos',
+    esIdentidadWgPrueba(await client.identidad()),
+    'La identidad WG no es la autorizada (tienda-prueba-2)',
   );
 }
 

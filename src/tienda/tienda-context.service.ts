@@ -12,6 +12,7 @@ import {
   timingSafeEqual,
 } from 'node:crypto';
 import type { Request, Response } from 'express';
+import { origenesTienda } from '../common/origenes-permitidos';
 
 type Claims = { v: 1; sid: string; exp: number };
 export type TiendaRequest = Request & { tienda?: { propietario: string } };
@@ -62,18 +63,7 @@ export class TiendaContextService {
 
   private origin(req: Request, required: boolean): void {
     const origin = req.headers.origin;
-    const configured = [
-      this.config.get<string>('FRONTEND_URL'),
-      this.config.get<string>('ALLOWED_ORIGINS'),
-    ]
-      .flatMap((s) => s?.split(',') ?? [])
-      .map((s) => s.trim())
-      .filter(Boolean);
-    const allowed = new Set([
-      'https://shop.wetech.ar',
-      ...configured,
-      ...(this.test ? ['http://localhost:5173', 'http://localhost:4173'] : []),
-    ]);
+    const allowed = origenesTienda((k) => this.config.get<string>(k));
     if ((required && !origin) || (origin && !allowed.has(origin))) {
       throw new ForbiddenException('Origen de tienda no autorizado');
     }

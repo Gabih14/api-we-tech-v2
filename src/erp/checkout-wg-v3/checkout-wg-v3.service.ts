@@ -335,7 +335,11 @@ export class CheckoutWgV3Service {
   async revalidate(body: RevalidacionCotizacionWgV3, owner: string) {
     const previous = this.quotes.get(body?.cotizacionId);
     if (!previous || previous.owner !== owner)
-      throw new NotFoundException('Cotizacion WG no disponible');
+      throw new NotFoundException({
+        code: 'COTIZACION_NO_DISPONIBLE',
+        message: 'Cotizacion WG no disponible',
+        retryable: false,
+      });
     const current = await this.quote(body.solicitud, owner);
     const differences = this.differences(
       previous.quote,

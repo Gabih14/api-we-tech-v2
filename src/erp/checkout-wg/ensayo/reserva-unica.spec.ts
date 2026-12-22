@@ -35,7 +35,7 @@ function wgFicticio() {
     identidad: jest.fn(() => {
       llamadas.push('GET yo');
       return Promise.resolve({
-        nombre: 'tienda-prueba',
+        nombre: 'tienda-prueba-2',
         origen: 'tienda',
         empresa: 'principal',
         permisos: ['catalogo', 'pedidos'],

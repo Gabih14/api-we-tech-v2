@@ -5,14 +5,12 @@ import type { AltaPedidoWg } from '../wg/wg-contracts';
 import type { RespuestaD2Wg } from '../wg/wg-d2-contracts';
 import { huellaComercialAltaWg } from './checkout-wg.presupuesto';
 import { ReservaWgPort } from './reserva-wg.port';
+import { esIdentidadWgPrueba } from './identidad-wg-prueba';
 
 type ClienteWg = Pick<
   WgApiClient,
   'identidad' | 'crearPedido' | 'consultarPedido'
 >;
-
-/** Solo existe en WG PRUEBA: la base real no reconoce este token. */
-const IDENTIDAD_PRUEBA = { nombre: 'tienda-prueba', origen: 'tienda' };
 
 const rechazo = (code: string, message: string) =>
   new ForbiddenException({ code, message, retryable: false });
@@ -51,13 +49,7 @@ export class ReservaWgPruebaHttp extends ReservaWgPort {
         'RESERVA_NO_AUTORIZADA',
         'El pedido no coincide con el autorizado',
       );
-    const yo = objetoWg(await this.client.identidad());
-    if (
-      yo?.nombre !== IDENTIDAD_PRUEBA.nombre ||
-      yo.origen !== IDENTIDAD_PRUEBA.origen ||
-      !Array.isArray(yo.permisos) ||
-      !yo.permisos.includes('pedidos')
-    )
+    if (!esIdentidadWgPrueba(await this.client.identidad()))
       throw rechazo('ENTORNO_NO_ES_WG_PRUEBA', 'La identidad WG no es PRUEBA');
     // Un pedido existente con ese externalId se concilia; nunca se reenvia.
     const previa = await this.respuesta(() =>

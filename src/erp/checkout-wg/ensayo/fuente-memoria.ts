@@ -14,12 +14,23 @@ export function fuenteEnMemoria() {
     total_wg_centavos: string;
     consumidor_hash: string;
   }[] = [];
+  let cupos: {
+    autorizacion: string;
+    intento_id: string;
+    external_id: string;
+  }[] = [];
   let cola: Promise<unknown> = Promise.resolve();
-  const estado = { fallarGuardado: 0, perderAckDespuesCommit: 0 };
+  const estado = {
+    fallarGuardado: 0,
+    perderAckDespuesCommit: 0,
+    /** Simula que la tabla del limite de laboratorio no existe. */
+    sinTablaLab: false,
+  };
   const transaction = (work: (m: unknown) => Promise<unknown>) => {
     const run = async () => {
       const copia = structuredClone(rows);
       const copiaPedidos = structuredClone(pedidos);
+      const copiaCupos = structuredClone(cupos);
       const buscar = (where: object) =>
         structuredClone(
           [...copia.values()].find((r) =>
@@ -28,6 +39,32 @@ export function fuenteEnMemoria() {
         );
       const result = await work({
         query: (sql: string, args: unknown[] = []) => {
+          if (sql.includes('checkout_wg_reserva_lab')) {
+            if (estado.sinTablaLab)
+              return Promise.reject(
+                Object.assign(Error('no table'), { code: 'ER_NO_SUCH_TABLE' }),
+              );
+            if (sql.startsWith('SELECT'))
+              return Promise.resolve(
+                copiaCupos
+                  .filter((c) => c.autorizacion === args[0])
+                  .map((c) => ({ intento_id: c.intento_id })),
+              );
+            if (
+              copiaCupos.some(
+                (c) => c.autorizacion === args[0] || c.intento_id === args[1],
+              )
+            )
+              return Promise.reject(
+                Object.assign(Error('dup'), { code: 'ER_DUP_ENTRY' }),
+              );
+            copiaCupos.push({
+              autorizacion: String(args[0]),
+              intento_id: String(args[1]),
+              external_id: String(args[2]),
+            });
+            return Promise.resolve({ affectedRows: 1 });
+          }
           if (sql.startsWith('SELECT id FROM pedido'))
             return Promise.resolve(
               copiaPedidos.filter((p) => p.external_id === args[0]),
@@ -69,6 +106,7 @@ export function fuenteEnMemoria() {
       });
       rows = copia;
       pedidos = copiaPedidos;
+      cupos = copiaCupos;
       if (
         estado.perderAckDespuesCommit &&
         --estado.perderAckDespuesCommit === 0
@@ -85,5 +123,6 @@ export function fuenteEnMemoria() {
     estado,
     rows: () => [...rows.values()],
     pedidos: () => structuredClone(pedidos),
+    cupos: () => structuredClone(cupos),
   };
 }

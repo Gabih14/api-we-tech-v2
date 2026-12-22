@@ -25,6 +25,8 @@ describe('HTTP WG: guard y contexto reales, persistencia y reserva simuladas', (
     ERP_SOLO_LECTURA: 'true',
     TIENDA_CONTEXTO_SECRET: 'synthetic-secret-for-http-checkout-tests-only',
     READ_API_TOKEN: 'synthetic-read',
+    // Laboratorio: CORS/tienda exigen origenes de loopback declarados.
+    FRONTEND_URL: 'http://localhost:5173',
   };
   const config = new ConfigService(values);
   it('publicar rutas no habilita reservas ni inicia trafico WG', () => {
@@ -50,6 +52,7 @@ describe('HTTP WG: guard y contexto reales, persistencia y reserva simuladas', (
     const settings = new ConfigService({
       ...values,
       CHECKOUT_WG_RESERVAS_PRUEBA_ACTIVAS: 'true',
+      CHECKOUT_WG_RESERVA_UNICA_AUTORIZACION: 'lab-20261222-01',
     });
     const cliente = new WgApiClient(settings);
     const identidad = jest.spyOn(cliente, 'identidad');

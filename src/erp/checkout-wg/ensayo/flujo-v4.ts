@@ -223,9 +223,9 @@ export async function ensayoFlujoV4(
   // 3. Mismo presupuesto con otra clave: lo frena el UNIQUE real.
   await assert.rejects(
     servicioB.confirmar(owner, 'test-key-' + randomUUID(), uno.body),
-    (e: { response?: { code?: string; intentoId?: string } }) =>
+    (e: { response?: { code?: string; details?: { intentoId?: string } } }) =>
       e.response?.code === 'COTIZACION_YA_UTILIZADA' &&
-      e.response.intentoId === id,
+      e.response.details?.intentoId === id,
   );
   // 4. Titularidad.
   const ajeno = 'test-owner-' + randomUUID();

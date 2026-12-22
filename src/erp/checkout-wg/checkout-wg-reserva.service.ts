@@ -1,7 +1,8 @@
-import { ConflictException, Injectable } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { CheckoutWgV3Service } from '../checkout-wg-v3/checkout-wg-v3.service';
 import type { RespuestaD2Wg } from '../wg/wg-d2-contracts';
 import { CheckoutWgIntentoService } from './checkout-wg-intento.service';
+import { errorCheckoutWg } from './checkout-wg.errores';
 import { normalizarSolicitudPresupuestoWg } from './checkout-wg.presupuesto';
 import type {
   EstadoReservaCheckoutWg,
@@ -40,7 +41,7 @@ export class CheckoutWgReservaService {
     externalId: string,
   ): Promise<EstadoReservaCheckoutWg> {
     if (!/^test-[a-f0-9]{32}$/.test(externalId))
-      throw new ConflictException('externalId preparado invalido');
+      throw errorCheckoutWg('EXTERNAL_ID_PREPARADO_INVALIDO');
     return this.confirmarInterno(propietario, clave, raw, externalId);
   }
 
@@ -63,8 +64,15 @@ export class CheckoutWgReservaService {
       externalIdPreparado &&
       intento.externalId !== externalIdPreparado
     )
-      throw new ConflictException('El externalId preparado no coincide');
+      throw errorCheckoutWg('EXTERNAL_ID_PREPARADO_NO_COINCIDE');
     if (!intento) {
+      // Antes de V3: conserva el intentoId aunque la cotizacion haya vencido
+      // o el proceso se haya reiniciado (la cotizacion vive en memoria).
+      await this.intentos.exigirPresupuestoLibre(
+        propietario,
+        solicitud,
+        externalIdPreparado,
+      );
       const presupuesto = await this.cotizaciones.exigirVigente(
         { cotizacionId: raw.cotizacionId, solicitud: raw.solicitud },
         propietario,
@@ -106,10 +114,11 @@ export class CheckoutWgReservaService {
   private async reservar(intento: Intento, propietario: string) {
     const { cotizacion } = intento;
     if (cotizacion.alcance !== 'PRESUPUESTO_V3')
-      throw new ConflictException(
-        'El intento no tiene un presupuesto reservable',
-      );
-    if (intento.estado === 'COTIZADO') await this.wg.autorizar(cotizacion.alta);
+      throw errorCheckoutWg('INTENTO_NO_RESERVABLE');
+    if (intento.estado === 'COTIZADO') {
+      await this.intentos.exigirCupoReservaLab(intento.id, propietario);
+      await this.wg.autorizar(cotizacion.alta);
+    }
     // Solo el ganador del reclamo envia el ALTA, y fuera de la transaccion.
     const op = await this.intentos.iniciarReserva(intento.id, propietario);
     if (!op.token) return this.vista(op.intento);

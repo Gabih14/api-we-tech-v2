@@ -15,6 +15,8 @@ import { CheckoutWgReservaModule } from './checkout-wg-reserva.module';
 import { ReservaWgDeshabilitada, ReservaWgPort } from './reserva-wg.port';
 import { ConfigService } from '@nestjs/config';
 import { CheckoutWgHttpService } from './checkout-wg-http.service';
+import type { ArgumentsHost } from '@nestjs/common';
+import { HttpErrorFilter } from '../../common/filters/http-exception.filter';
 
 const NOW = Date.parse('2026-12-14T15:00:00Z');
 const VENCE = '2026-12-14 12:15:00'; // Mendoza: 15 minutos despues de NOW.
@@ -356,7 +358,7 @@ describe('presupuesto V3 -> intento -> reserva WG simulada', () => {
     expect(rechazado?.reason).toMatchObject({
       response: {
         code: 'COTIZACION_YA_UTILIZADA',
-        intentoId: e.db.rows()[0].id,
+        details: { intentoId: e.db.rows()[0].id },
       },
     });
     expect(e.wg.altas).toHaveLength(1);
@@ -607,5 +609,401 @@ describe('presupuesto V3 -> intento -> reserva WG simulada', () => {
       response: { code: 'COMPRA_WG_DESHABILITADA' },
     });
     expect(e.db.rows()).toHaveLength(0);
+  });
+});
+
+type CuerpoHttp = { code?: string; details?: unknown; [k: string]: unknown };
+
+describe('V4: COTIZACION_YA_UTILIZADA conserva el intentoId para recuperar', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask'] });
+    jest.setSystemTime(NOW);
+  });
+  afterEach(() => jest.useRealTimers());
+
+  /** Cuerpo HTTP real: el filtro global descarta todo lo que no viaje en details. */
+  const http = (error: unknown) => {
+    const json = jest.fn<void, [CuerpoHttp]>();
+    const status = jest.fn<{ json: typeof json }, [number]>(() => ({ json }));
+    new HttpErrorFilter().catch(error, {
+      switchToHttp: () => ({
+        getResponse: () => ({ status }),
+        getRequest: () => ({ url: '/checkout-wg/v1/intentos' }),
+      }),
+    } as unknown as ArgumentsHost);
+    return { status: status.mock.calls[0][0], body: json.mock.calls[0][0] };
+  };
+  const rechazo = async (p: Promise<unknown>): Promise<unknown> => {
+    try {
+      await p;
+    } catch (error: unknown) {
+      return error;
+    }
+    throw new Error('se esperaba un rechazo');
+  };
+
+  it('llega al navegador en details.intentoId a traves del filtro global', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const { intentoId } = await e.servicio.confirmar(OWNER, CLAVE, body);
+    const error = await rechazo(
+      e.servicio.confirmar(OWNER, CLAVE + '-otra', body),
+    );
+    const r = http(error);
+    expect(r.status).toBe(409);
+    expect(r.body).toMatchObject({
+      code: 'COTIZACION_YA_UTILIZADA',
+      retryable: false,
+      details: { intentoId },
+    });
+    expect(e.wg.altas).toHaveLength(1);
+  });
+
+  it('con la cotizacion vencida responde YA_UTILIZADA (no VENCIDA) y no recotiza', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const { intentoId } = await e.servicio.confirmar(OWNER, CLAVE, body);
+    jest.setSystemTime(NOW + 60_000); // cotizacion vencida, reserva vigente
+    const lectura = jest.spyOn(e.cotizaciones, 'exigirVigente');
+    await expect(
+      e.servicio.confirmar(OWNER, CLAVE + '-otra', body),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'COTIZACION_YA_UTILIZADA', details: { intentoId } },
+    });
+    expect(lectura).not.toHaveBeenCalled();
+    expect(e.wg.altas).toHaveLength(1);
+    expect(e.db.rows()).toHaveLength(1);
+  });
+
+  it('tras reiniciar el proceso (cotizaciones en memoria perdidas) no responde 404', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const { intentoId } = await e.servicio.confirmar(OWNER, CLAVE, body);
+    const reiniciado = new CheckoutWgReservaService(
+      e.nuevasCotizaciones(),
+      e.intentos,
+      e.wg,
+    );
+    await expect(
+      reiniciado.confirmar(OWNER, CLAVE + '-otra', body),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'COTIZACION_YA_UTILIZADA', details: { intentoId } },
+    });
+    // La recuperacion por intentoId sigue disponible y no reenvia el ALTA.
+    expect(await reiniciado.consultar(OWNER, intentoId)).toMatchObject({
+      intentoId,
+      estado: 'RESERVADO',
+    });
+    expect(e.wg.altas).toHaveLength(1);
+  });
+
+  it('otro titular no obtiene ni infiere el intentoId ajeno', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const { intentoId } = await e.servicio.confirmar(OWNER, CLAVE, body);
+    const error = await rechazo(
+      e.servicio.confirmar('contexto-ficticio-dos', CLAVE + '-otra', body),
+    );
+    const r = http(error);
+    expect(r.status).toBe(404);
+    expect(JSON.stringify(r.body)).not.toContain(intentoId);
+    expect(r.body.code).not.toBe('COTIZACION_YA_UTILIZADA');
+    // Tambien en la carrera interna (UNIQUE de externalId) se omite el id.
+    const { cotizacion } = await e.presupuestar();
+    const libre = { ...body, cotizacionId: cotizacion.cotizacionId };
+    await e.intentos.crearDesdePresupuesto(
+      OWNER,
+      CLAVE + '-x',
+      libre,
+      cotizacion,
+    );
+    const ajeno = await rechazo(
+      e.intentos.crearDesdePresupuesto(
+        'contexto-ficticio-dos',
+        CLAVE + '-y',
+        libre,
+        cotizacion,
+      ),
+    );
+    expect(ajeno).toMatchObject({
+      response: { code: 'COTIZACION_YA_UTILIZADA' },
+    });
+    expect((ajeno as { response: object }).response).not.toHaveProperty(
+      'details',
+    );
+  });
+
+  it('el replay con la misma clave sigue devolviendo la vista, no un error', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const primera = await e.servicio.confirmar(OWNER, CLAVE, body);
+    jest.setSystemTime(NOW + 60_000);
+    expect(await e.servicio.confirmar(OWNER, CLAVE, body)).toMatchObject({
+      intentoId: primera.intentoId,
+      estado: 'RESERVADO',
+    });
+  });
+});
+
+describe('V4: conflictos con codigos estables, sin depender del texto', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask'] });
+    jest.setSystemTime(NOW);
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('misma clave con otro contenido -> CLAVE_INTENTO_REUTILIZADA', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    await e.servicio.confirmar(OWNER, CLAVE, body);
+    const otro = await e.presupuestar();
+    await expect(
+      e.servicio.confirmar(OWNER, CLAVE, otro.body),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'CLAVE_INTENTO_REUTILIZADA', retryable: false },
+    });
+  });
+
+  it('resultado distinto para la misma operacion -> TRANSICION_NO_PERMITIDA', async () => {
+    const e = armar();
+    const { cotizacion, body } = await e.presupuestar();
+    const intento = await e.intentos.crearDesdePresupuesto(
+      OWNER,
+      CLAVE,
+      body,
+      cotizacion,
+    );
+    const op = await e.intentos.iniciarReserva(intento.id, OWNER);
+    await e.intentos.registrarReserva(intento.id, OWNER, op.token!, {});
+    await expect(
+      e.intentos.registrarReserva(intento.id, OWNER, op.token!, {
+        status: 500,
+      }),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'TRANSICION_NO_PERMITIDA' },
+    });
+  });
+
+  it('intento inexistente o ajeno -> INTENTO_NO_DISPONIBLE; clave invalida -> CLAVE_INTENTO_INVALIDA', async () => {
+    const e = armar();
+    await expect(
+      e.servicio.consultar(OWNER, '00000000-0000-0000-0000-000000000000'),
+    ).rejects.toMatchObject({
+      status: 404,
+      response: { code: 'INTENTO_NO_DISPONIBLE' },
+    });
+    const { body } = await e.presupuestar();
+    await expect(
+      e.servicio.confirmar(OWNER, 'corta', body),
+    ).rejects.toMatchObject({
+      status: 400,
+      response: { code: 'CLAVE_INTENTO_INVALIDA' },
+    });
+  });
+
+  it('externalId preparado ajeno -> EXTERNAL_ID_PREPARADO_NO_COINCIDE', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    await e.servicio.confirmar(OWNER, CLAVE, body);
+    await expect(
+      e.servicio.confirmarPreparado(
+        OWNER,
+        CLAVE,
+        body,
+        'test-' + 'f'.repeat(32),
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'EXTERNAL_ID_PREPARADO_NO_COINCIDE' },
+    });
+    await expect(
+      e.servicio.confirmarPreparado(OWNER, CLAVE, body, 'prod-1'),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'EXTERNAL_ID_PREPARADO_INVALIDO' },
+    });
+  });
+
+  it('recorrido cerrado -> RECORRIDO_WG_CERRADO (503) sin tocar WG', async () => {
+    const e = armar();
+    const { body } = await e.presupuestar();
+    const cerrado = new CheckoutWgHttpService(
+      e.servicio,
+      e.intentos,
+      new ConfigService({ APP_ENV: 'production' }),
+    );
+    await expect(cerrado.confirmar(OWNER, CLAVE, body)).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'RECORRIDO_WG_CERRADO' },
+    });
+    expect(e.wg.altas).toHaveLength(0);
+  });
+});
+
+describe('V4: limite de laboratorio de una reserva real', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ doNotFake: ['nextTick', 'queueMicrotask'] });
+    jest.setSystemTime(NOW);
+  });
+  afterEach(() => jest.useRealTimers());
+
+  const AUT = { autorizacion: 'lab-20261222-01' };
+  const conLimite = (e: ReturnType<typeof armar>, limite = AUT) => {
+    const intentos = new CheckoutWgIntentoService(e.db.back, limite);
+    return {
+      intentos,
+      servicio: new CheckoutWgReservaService(e.cotizaciones, intentos, e.wg),
+    };
+  };
+
+  it('deshabilitado por defecto: no consulta ni escribe el cupo', async () => {
+    const e = armar();
+    for (const clave of [CLAVE + '-a', CLAVE + '-b'])
+      await e.servicio.confirmar(OWNER, clave, (await e.presupuestar()).body);
+    expect(e.wg.altas).toHaveLength(2);
+    expect(e.db.cupos()).toEqual([]);
+  });
+
+  it('la primera reserva ocupa el cupo; otra distinta se bloquea sin tocar WG', async () => {
+    const e = armar();
+    const lab = conLimite(e);
+    const primera = await lab.servicio.confirmar(
+      OWNER,
+      CLAVE,
+      (await e.presupuestar()).body,
+    );
+    expect(primera).toMatchObject({ estado: 'RESERVADO', puedeCobrar: false });
+    expect(e.db.cupos()).toEqual([
+      {
+        autorizacion: AUT.autorizacion,
+        intento_id: primera.intentoId,
+        external_id: primera.externalId,
+      },
+    ]);
+    const autorizar = jest.spyOn(e.wg, 'autorizar');
+    await expect(
+      lab.servicio.confirmar(
+        OWNER,
+        CLAVE + '-2',
+        (await e.presupuestar()).body,
+      ),
+    ).rejects.toMatchObject({
+      status: 409,
+      response: { code: 'RESERVA_LAB_LIMITE_ALCANZADO' },
+    });
+    expect(autorizar).not.toHaveBeenCalled();
+    expect(e.wg.altas).toHaveLength(1);
+    const bloqueado = e.db.rows().find((r) => r.id !== primera.intentoId);
+    expect(bloqueado?.estado).toBe('COTIZADO');
+    expect(bloqueado?.reserva).toBeNull();
+  });
+
+  it('conserva idempotencia, consulta y conciliacion del intento autorizado', async () => {
+    const e = armar();
+    const lab = conLimite(e);
+    const { body } = await e.presupuestar();
+    e.wg.alAlta = () => Promise.reject(Error('timeout'));
+    const incierta = await lab.servicio.confirmar(OWNER, CLAVE, body);
+    expect(incierta.estado).toBe('RESERVA_INCIERTA');
+    // Replay: misma clave, mismo intento, sin otro ALTA.
+    expect((await lab.servicio.confirmar(OWNER, CLAVE, body)).intentoId).toBe(
+      incierta.intentoId,
+    );
+    expect(
+      (await lab.servicio.consultar(OWNER, incierta.intentoId)).estado,
+    ).toBe('RESERVA_INCIERTA');
+    // Clave perdida: el 409 trae el intento para recuperarlo.
+    await expect(
+      lab.servicio.confirmar(OWNER, CLAVE + '-perdida', body),
+    ).rejects.toMatchObject({
+      response: {
+        code: 'COTIZACION_YA_UTILIZADA',
+        details: { intentoId: incierta.intentoId },
+      },
+    });
+    const conciliada = await lab.servicio.conciliar(OWNER, incierta.intentoId);
+    expect(conciliada.estado).toBe('RESERVADO');
+    expect(e.wg.altas).toHaveLength(1);
+    expect(e.wg.consultas).toEqual([incierta.externalId]);
+    expect(e.db.cupos()).toHaveLength(1);
+  });
+
+  it('resiste reinicios: servicios nuevos sobre la misma base siguen bloqueados', async () => {
+    const e = armar();
+    await conLimite(e).servicio.confirmar(
+      OWNER,
+      CLAVE,
+      (await e.presupuestar()).body,
+    );
+    const reiniciado = conLimite(e);
+    await expect(
+      reiniciado.servicio.confirmar(
+        OWNER,
+        CLAVE + '-2',
+        (await e.presupuestar()).body,
+      ),
+    ).rejects.toMatchObject({
+      response: { code: 'RESERVA_LAB_LIMITE_ALCANZADO' },
+    });
+    expect(e.wg.altas).toHaveLength(1);
+  });
+
+  it('bajo concurrencia con presupuestos distintos sale un solo ALTA', async () => {
+    const e = armar();
+    const a = conLimite(e),
+      b = conLimite(e);
+    const bodies = await Promise.all(
+      Array.from({ length: 6 }, () => e.presupuestar()),
+    );
+    const rs = await Promise.allSettled(
+      bodies.map(({ body }, i) =>
+        (i % 2 ? a : b).servicio.confirmar(OWNER, `${CLAVE}-${i}`, body),
+      ),
+    );
+    expect(rs.filter((r) => r.status === 'fulfilled')).toHaveLength(1);
+    for (const r of rs.filter((r) => r.status === 'rejected'))
+      expect(r.reason).toMatchObject({
+        response: { code: 'RESERVA_LAB_LIMITE_ALCANZADO' },
+      });
+    expect(e.wg.altas).toHaveLength(1);
+    expect(e.db.cupos()).toHaveLength(1);
+  });
+
+  it('falla cerrado si no puede comprobar el cupo: sin ALTA y el intento sigue COTIZADO', async () => {
+    const e = armar();
+    const lab = conLimite(e);
+    e.db.estado.sinTablaLab = true;
+    await expect(
+      lab.servicio.confirmar(OWNER, CLAVE, (await e.presupuestar()).body),
+    ).rejects.toMatchObject({
+      status: 503,
+      response: { code: 'RESERVA_LAB_NO_VERIFICABLE' },
+    });
+    expect(e.wg.altas).toHaveLength(0);
+    expect(e.db.rows()[0].estado).toBe('COTIZADO');
+  });
+
+  it('una autorizacion nueva (acto explicito) habilita exactamente una mas', async () => {
+    const e = armar();
+    await conLimite(e).servicio.confirmar(
+      OWNER,
+      CLAVE,
+      (await e.presupuestar()).body,
+    );
+    const nueva = conLimite(e, { autorizacion: 'lab-20261222-02' });
+    await nueva.servicio.confirmar(
+      OWNER,
+      CLAVE + '-2',
+      (await e.presupuestar()).body,
+    );
+    expect(e.wg.altas).toHaveLength(2);
+    expect(e.db.cupos().map((c) => c.autorizacion)).toEqual([
+      'lab-20261222-01',
+      'lab-20261222-02',
+    ]);
   });
 });

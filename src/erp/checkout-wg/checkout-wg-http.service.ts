@@ -1,7 +1,8 @@
-import { Injectable, ServiceUnavailableException } from '@nestjs/common';
+import { Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { CheckoutWgIntentoService } from './checkout-wg-intento.service';
 import { CheckoutWgReservaService } from './checkout-wg-reserva.service';
+import { errorCheckoutWg } from './checkout-wg.errores';
 import type { SolicitudIntentoPresupuestoWg } from './checkout-wg.types';
 
 /** Puente HTTP V4. Ningun proveedor de pago se invoca desde este servicio. */
@@ -47,6 +48,6 @@ export class CheckoutWgHttpService {
       String(this.config.get('WG_DESPACHO_ACTIVO', 'false')) !== 'false' ||
       String(this.config.get('TIENDA_MANTENIMIENTO', 'false')) !== 'false'
     )
-      throw new ServiceUnavailableException('Recorrido HTTP WG cerrado');
+      throw errorCheckoutWg('RECORRIDO_WG_CERRADO');
   }
 }
