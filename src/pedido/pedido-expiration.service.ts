@@ -91,6 +91,8 @@ export class PedidoExpirationService {
             continue;
           }
 
+          if (await this.cerrarSiComprobanteEliminado(pedido)) continue;
+
           if (
             await erp.tieneCobroFactura(
               pedido.comprobante_tipo,
@@ -186,6 +188,7 @@ export class PedidoExpirationService {
           pedido,
         );
         if (!tieneCobro) {
+          if (await this.cerrarSiComprobanteEliminado(pedido)) continue;
           if (await erp.tieneCobroFactura(tipo, comprobante)) {
             await this.marcarRequiereAtencion(pedido);
           }
@@ -234,6 +237,21 @@ export class PedidoExpirationService {
       process.env.PEDIDO_TRANSFER_APPROVAL_ENABLED?.trim().toLowerCase();
 
     return !['false', '0', 'no', 'off'].includes(value ?? '');
+  }
+
+  private async cerrarSiComprobanteEliminado(pedido: Pedido): Promise<boolean> {
+    if (!pedido.comprobante_tipo || !pedido.comprobante_numero) return false;
+    const eliminado = await this.erpResolver
+      .resolver(pedido.erp_camino)
+      .comprobanteEliminadoDelPedido(
+        pedido.comprobante_tipo,
+        pedido.comprobante_numero,
+        pedido,
+      );
+    if (!eliminado) return false;
+
+    await this.pedidoService.marcarComprobanteEliminado(pedido.external_id);
+    return true;
   }
 
   private async marcarRequiereAtencion(pedido: Pedido): Promise<void> {

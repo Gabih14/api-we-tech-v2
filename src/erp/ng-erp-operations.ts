@@ -84,6 +84,11 @@ export abstract class NgErpOperations extends AdaptadorERP {
     comprobante: string,
     pedido: ReferenciaPedidoParaCobroERP,
   ): Promise<boolean>;
+  abstract comprobanteEliminadoDelPedido(
+    tipo: string,
+    comprobante: string,
+    pedido: ReferenciaPedidoParaCobroERP,
+  ): Promise<boolean>;
   abstract resolverContactoCheckout(
     ...args: Parameters<VtaClienteService['resolverContactoCheckout']>
   ): ReturnType<VtaClienteService['resolverContactoCheckout']>;

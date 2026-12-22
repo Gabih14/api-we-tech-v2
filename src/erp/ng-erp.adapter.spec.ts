@@ -27,6 +27,11 @@ const delegaciones = [
   ['registrarCobro', 'cobros', 'cobrarFactura'],
   ['tieneCobroFactura', 'cobros', 'tieneCobroFactura'],
   ['tieneCobroFacturaDelPedido', 'cobros', 'tieneCobroFacturaDelPedido'],
+  [
+    'comprobanteEliminadoDelPedido',
+    'cobros',
+    'comprobanteEliminadoDelPedido',
+  ],
   ['resolverContactoCheckout', 'clientes', 'resolverContactoCheckout'],
   ['actualizarContactoCheckout', 'clientes', 'actualizarContactoCheckout'],
   ['ocultarContactoCheckout', 'clientes', 'ocultarContactoCheckout'],

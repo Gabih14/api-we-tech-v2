@@ -10,7 +10,8 @@ export type PedidoEstado =
   | 'CANCELADO'
   | 'CANCELADO_MANUAL'
   | 'ERROR_STOCK'
-  | 'REQUIERE_ATENCION';
+  | 'REQUIERE_ATENCION'
+  | 'COMPROBANTE_ELIMINADO';
 
 @Entity('pedido')
 export class Pedido {

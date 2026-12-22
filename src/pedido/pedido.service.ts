@@ -1502,6 +1502,66 @@ export class PedidoService {
     return pedidoCancelado;
   }
 
+  /**
+   * Cierra una transferencia abierta cuyo comprobante fue eliminado en
+   * gestion. Libera solo el comprometido y nunca toca el comprobante que hoy
+   * ocupe ese numero.
+   */
+  async marcarComprobanteEliminado(externalId: string): Promise<Pedido> {
+    exigirEscrituraErp();
+    let pedido!: Pedido;
+    let marcado = false;
+
+    await this.pedidoRepo.manager.transaction(async (manager) => {
+      const repo = manager.getRepository(Pedido);
+      const encontrado = await repo.findOne({
+        where: { external_id: externalId },
+        relations: ['productos'],
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (!encontrado) {
+        throw new NotFoundException(`Pedido ${externalId} no encontrado`);
+      }
+      pedido = encontrado;
+      if (pedido.estado === 'COMPROBANTE_ELIMINADO') return;
+      if (
+        pedido.metodo_pago !== 'transfer' ||
+        !['PENDIENTE', 'ERROR_STOCK', 'REQUIERE_ATENCION'].includes(
+          pedido.estado,
+        )
+      ) {
+        throw new ConflictException(
+          `Pedido ${externalId} no admite marcar el comprobante como eliminado (estado: ${pedido.estado})`,
+        );
+      }
+
+      const motivo =
+        `Comprobante ${pedido.comprobante_tipo ?? ''} ${pedido.comprobante_numero ?? ''} eliminado en el sistema de gestion`
+          .replace(/\s+/g, ' ')
+          .slice(0, 255);
+      await this.erpResolver.resolver(pedido.erp_camino).liberar(
+        pedido.productos.map((producto) => ({
+          item: producto.nombre,
+          cantidad: producto.cantidad,
+          deposito: producto.deposito_reserva ?? undefined,
+        })),
+        pedido.stock_reserva_id ?? undefined,
+        motivo,
+      );
+      pedido.estado = 'COMPROBANTE_ELIMINADO';
+      pedido.motivo_cancelacion = motivo;
+      pedido = await repo.save(pedido);
+      marcado = true;
+    });
+
+    if (marcado) {
+      this.logger.warn(
+        `[${externalId}] Marcado COMPROBANTE_ELIMINADO: ${pedido.motivo_cancelacion}; comprometido liberado`,
+      );
+    }
+    return pedido;
+  }
+
   private normalizarMotivoCancelacion(
     motivo: unknown,
     predeterminado: string,
