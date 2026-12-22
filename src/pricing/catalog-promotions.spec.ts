@@ -65,7 +65,7 @@ describe('promociones publicas de complementos', () => {
           paymentMethod: 'transfer',
           quantityUnit: 'units',
           tiers: [
-            { minimumQuantity: 1, maximumQuantity: null, percentage: 12 },
+            { minimumQuantity: 1, maximumQuantity: null, percentage: 6.38 },
           ],
         }),
       ]);

@@ -62,7 +62,7 @@ describe('configurable discount evaluator', () => {
       category: 'COMPLEMENTOS PARA IMPRESION 3D',
       anyOf: [{ skuPrefixes: ['HB-LAPIZ3D-'] }],
     },
-    [{ minimumQuantity: 1, transferPercentage: 12 }],
+    [{ minimumQuantity: 1, transferPercentage: 6.38 }],
   );
 
   it.each(['BLANCO', 'NEGRO', 'AZUL', 'COLOR-NUEVO'])(

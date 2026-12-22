@@ -10,7 +10,7 @@ describe('StkItemService clave de catálogo', () => {
   });
 
   it.each(['BLANCO', 'NEGRO'])(
-    'publica 12%% para el lapiz 3D %s',
+    'publica 6,38%% para el lapiz 3D %s',
     (color) => {
       const service = Object.create(StkItemService.prototype);
       const id = `HB-LAPIZ3D-${color}`;
@@ -31,9 +31,9 @@ describe('StkItemService clave de catálogo', () => {
         ],
         new Map([[id, []]]),
       );
-      expect(producto.variantes[0].promotionalPrice).toBe('24999.04');
+      expect(producto.variantes[0].promotionalPrice).toBe('26595.57');
       expect(producto.variantes[0].promotions).toMatchObject([
-        { kind: 'INDIVIDUAL', paymentMethod: 'transfer', tiers: [{ minimumQuantity: 1, maximumQuantity: null, percentage: 12 }] },
+        { kind: 'INDIVIDUAL', paymentMethod: 'transfer', tiers: [{ minimumQuantity: 1, maximumQuantity: null, percentage: 6.38 }] },
       ]);
     },
   );

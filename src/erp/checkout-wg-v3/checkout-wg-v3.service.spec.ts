@@ -348,7 +348,7 @@ describe('CheckoutWgV3Service', () => {
       );
     });
 
-    it('aplica 12% a los lapices 3D de cualquier color solo por transferencia', async () => {
+    it('aplica 6,38% a los lapices 3D de cualquier color solo por transferencia', async () => {
       catalog.leer.mockResolvedValue(
         ['BLANCO', 'NEGRO'].map((color) => {
           const result = filament(`HB-LAPIZ3D-${color}`);
@@ -362,8 +362,8 @@ describe('CheckoutWgV3Service', () => {
       ];
       const quote = await transfer(...productos);
       expect(quote.lineas.map((line) => line.descuentoPorcentaje)).toEqual([
-        '12.00',
-        '12.00',
+        '6.38',
+        '6.38',
       ]);
       const online = await service.quote(
         {

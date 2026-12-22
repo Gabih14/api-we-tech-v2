@@ -31,7 +31,7 @@ export const isComplement = (item: ComplementInput): boolean =>
 const isHellbot3DPen = (item: ComplementInput): boolean =>
   isComplement(item) && item.id.startsWith('HB-LAPIZ3D-');
 
-export const HELLBOT_3D_PEN_DISCOUNT = 12;
+export const HELLBOT_3D_PEN_DISCOUNT = 6.38;
 
 // El padre de los vasos agrupa capacidades diferentes; cada SKU cuenta por separado.
 const COMPLEMENT_TIERS: Record<string, number> = {

@@ -16,10 +16,10 @@ unidades de la misma presentacion, incluyendo colores y lineas repetidas, se apl
 | Inserto taza                  |    12,50% |
 | Inserto Milkshake             |    20,00% |
 
-Los lapices 3D Hellbot con SKU que empieza por `HB-LAPIZ3D-` tienen **12%**
+Los lapices 3D Hellbot con SKU que empieza por `HB-LAPIZ3D-` tienen **6,38%**
 por transferencia desde una unidad, para todos los colores y sin tramos por
 cantidad. No requieren atributos, padre ni familia para identificar el descuento.
-Con precio de $28.408, el precio promocional publicado es $24.999,04.
+Con precio de $28.408, el precio promocional publicado es $26.595,57.
 
 Las capacidades de vaso se cuentan por separado. Los demas complementos no tienen
 descuento automatico y conservan su precio original. El mapeo de SKU/padres esta en
@@ -48,7 +48,7 @@ con cantidades y porcentajes diferentes. Los consumidores deben conservarlas;
 el stock se reserva y restituye por las cantidades reales de cada componente.
 
 El catalogo publica `promotionalPrice` y SEO publica `precioPromocional` con el
-12% por transferencia en los lapices 3D Hellbot. En aluminio, insertos y demas
+6,38% por transferencia en los lapices 3D Hellbot. En aluminio, insertos y demas
 complementos esos campos son `null`: los tramos y combos dependen del carrito.
 
 El catalogo tambien publica `variantes[].promotions` con los tramos, el medio de
